@@ -24,6 +24,9 @@ export function stationLines(station){
   });
 }
 export function timeLabel(value){
-  const m=/^([01]\d|2[0-3]):?([0-5]\d)$/.exec(String(value??''));
-  return m?m[1]+':'+m[2]:'暂无';
+  if(typeof value!=='string'&&typeof value!=='number')return '暂无';
+  const text=String(value).trim();
+  if(/^24:?00$/.test(text))return '24:00';
+  const m=/^([01]?\d|2[0-3]):?([0-5]\d)$/.exec(text);
+  return m?m[1].padStart(2,'0')+':'+m[2]:'暂无';
 }

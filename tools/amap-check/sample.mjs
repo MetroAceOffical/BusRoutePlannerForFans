@@ -1,4 +1,6 @@
 import {layoutLabels} from './label-layout.mjs';
+import {esc,stationNameParts} from './model.mjs';
+import {sampleOverlayScale} from './map-scale.mjs';
 
 // Original fictional neighbourhood from the motion study.
 export const P={
@@ -8,15 +10,16 @@ export const P={
  p:[142,383,'青柳园'],v:[278,330,'榆树里'],f:[519,242,'渡口路'],k:[716,329,'鹭洲'],
 };
 export const R={
- '16':{num:'16',st:'w t m s l b e'.split(' '),times:'06:00 – 22:30',badge:[232,239]},
- '42':{num:'42',st:'n a s j h'.split(' '),times:'05:45 – 21:50',badge:[318,150]},
- '73':{num:'73',st:'p v s f k'.split(' '),times:'06:15 – 22:00',badge:[551,255]},
- '16r':{num:'16',st:'e b o m t w'.split(' '),times:'06:10 – 22:40',badge:[510,190]}
+ '16':{num:'16',st:'w t m s l b e'.split(' '),times:'06:00 – 22:30'},
+ '42':{num:'42',st:'n a s j h'.split(' '),times:'05:45 – 21:50'},
+ '73':{num:'73',st:'p v s f k'.split(' '),times:'06:15 – 22:00'},
+ '16r':{num:'16',st:'e b o m t w'.split(' '),times:'06:10 – 22:40'}
 };
 // Explicit facts for this fictional neighbourhood. An absent return trip is not evidence.
 export const oneWayTo={l:'东岸码头',j:'南湖公园'};
 const col=r=>'var(--r'+r+')';
 const name=k=>P[k][2], xy=k=>P[k].slice(0,2), outline=r=>R[r].st.map(k=>xy(k).join(',')).join(' ');
+const textWidth=(text,size)=>[...text].reduce((sum,c)=>sum+(c===' '||c==='·'?0.45:1)*size,0);
 
 export function drawSampleRoads(){const $=q=>document.querySelector(q);
 const routes=Object.values(R).map(r=>r.st.map(k=>xy(k).join(',')).join(' '));
@@ -51,64 +54,73 @@ export function sampleScene(station,lines,focus,locatedStop=null,sampleZoom=1){
  const fit=detail&&rect?.width&&rect.height?Math.min(rect.width/840,rect.height/485):1;
  const mapWidth=840*fit,mapHeight=485*fit,scale=sampleZoom*fit,iconScale=1/scale;
  const compact=detail&&mapWidth<500;
+ const zoomSize=sampleOverlayScale(sampleZoom);
+ // The two platform labels need room to remain visible together on a phone.
+ const overlayScale=compact?1+(zoomSize-1)*0.18:zoomSize;
+ const strokeScale=iconScale*overlayScale,hintHeight=16*overlayScale;
  const [left,top]=sampleViewBox(locatedStop?.id||station?.id,sampleZoom);
  const project=([x,y])=>[(x-left)*scale,(y-top)*scale];
  const segments=[],markers=[],labels=[],pins=[];
  const focused=R[focus];
  for(const l of lines){
   const r=R[l.id];
-  for(let i=1;i<r.st.length;i++)segments.push([...project(xy(r.st[i-1])),...project(xy(r.st[i])),5]);
-  const [x,y]=project(r.badge);
-  labels.push({id:'line/'+l.id,x,y,width:28,height:20,gap:9,priority:focus===l.id?1:3});
+  for(let i=1;i<r.st.length;i++)segments.push([...project(xy(r.st[i-1])),...project(xy(r.st[i])),4*overlayScale+1]);
  }
  for(const [k,[wx,wy,n,metro]] of Object.entries(P)){
   const [x,y]=project([wx,wy]),current=k===station?.id,located=k===locatedStop?.id;
   const end=lines.some(l=>{const stops=R[l.id].st;return stops[0]===k||stops.at(-1)===k});
   const onFocus=focused?.st.includes(k), dim=!!focused&&!onFocus&&!current&&!located;
-  const label=n+(compact?'':located?' · 已定位':current?' · 当前站':'');
-  const hint=detail?directionHint(k):'';
-  pins.push({k,x,y,wx,wy,n,metro,current,located,end,dim,label,hint});
+  const {name:label,subtitle}=stationNameParts(n);
+  const hint=[subtitle,detail?directionHint(k):''].filter(Boolean).join(' · ');
+  const major=Boolean(metro)||end;
+  const font=(major?(compact?16:18):(compact?14:15))*overlayScale;
+  pins.push({k,x,y,wx,wy,n,metro,current,located,end,dim,label,hint,font,major});
   markers.push({x,y,radius:located||current?12:7});
   if(!detail&&!current&&!located&&!onFocus)continue;
   if(x<0||x>mapWidth||y<0||y>mapHeight)continue;
-  const font=(compact?13:16)+(end?2:0);
-  const width=Math.ceil([...label].reduce((sum,c)=>sum+(c===' '||c==='·'?0.45:1)*font,0))+(metro?20:0);
-  const hintWidth=[...hint].reduce((sum,c)=>sum+(/[\x20-\x7e]/.test(c)?7:13),0);
-  labels.push({id:k,x,y,width:Math.max(width,hintWidth)+5,height:font+7+(hint?16:0),gap:located||current?16:10,priority:located?-1:current?0:platformRoute[k]?2:onFocus?3:end?4:5});
+  const width=Math.ceil(textWidth(label,font))+(metro?20*overlayScale:0);
+  const hintWidth=[...hint].reduce((sum,c)=>sum+(/[\x20-\x7e]/.test(c)?7:11.5),0)*overlayScale;
+  labels.push({id:k,x,y,width:Math.max(width,hintWidth)+5,height:font+7+(hint?hintHeight:0),gap:located||current?16:10,priority:located?-1:current?0:platformRoute[k]?2:onFocus?3:end?4:5});
  }
  const options={width:mapWidth,height:mapHeight,segments,markers,labels};
  let positions=layoutLabels(options);
  // Junctions can need short leaders for the selected stop and its opposite platform.
- for(let retry=0;retry<(compact?90:8);retry++){
+ for(let retry=0;retry<(compact?160:8);retry++){
   const missing=labels.filter(l=>(l.priority<=0||platformRoute[l.id])&&!positions.has(l.id));
   if(!missing.length)break;
   for(const l of missing){
    if(!compact){l.gap+=14;continue}
    // Try off-axis positions too. Several roads converge around the two central platforms.
-   const [x,y]=project(xy(l.id)),angle=retry*2.399963,radius=9*Math.sqrt(retry+1);
+   const [x,y]=project(xy(l.id)),angle=retry*2.399963,radius=10*Math.sqrt(retry+1);
    l.x=Math.max(0,Math.min(mapWidth,x+Math.cos(angle)*radius));l.y=Math.max(0,Math.min(mapHeight,y+Math.sin(angle)*radius));
   }
   positions=layoutLabels(options);
  }
  document.querySelector('#lines').innerHTML=lines.map(l=>{
-  const r=R[l.id],path=outline(l.id),b=positions.get('line/'+l.id);
-  const arrows=r.st.slice(1).map((k,i)=>{const [a,b]=xy(r.st[i]),[c,d]=xy(k);return '<path d="m-3 -2 3 2 -3 2" fill="none" stroke="white" stroke-width="1.5" transform="translate('+(a+.64*(c-a))+' '+(b+.64*(d-b))+') scale('+iconScale+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')"/>'}).join('');
-  const badge=b?'<g class="linebadge" role="button" tabindex="0" data-route="'+l.id+'" aria-label="突出'+r.num+'路" transform="translate('+(left+(b.x+14)/scale)+' '+(top+(b.y+10)/scale)+') scale('+iconScale+')"><rect x="-13" y="-9" width="26" height="17" fill="'+col(l.id)+'"/><text y="5">'+r.num+'</text></g>':'';
-  return '<g class="rgroup" opacity="'+(focus&&focus!==l.id?.18:1)+'"><polyline class="routepath" points="'+path+'" stroke="var(--maplabel)" stroke-width="'+8*iconScale+'"/><polyline class="routepath sample-hit" data-route="'+l.id+'" points="'+path+'" stroke="'+col(l.id)+'" stroke-width="'+5*iconScale+'"/>'+arrows+badge+'</g>'
+  const r=R[l.id],path=outline(l.id);
+  const arrows=r.st.slice(1).map((k,i)=>{const [a,b]=xy(r.st[i]),[c,d]=xy(k);return '<path d="m-3 -2 3 2 -3 2" pointer-events="none" fill="none" stroke="white" stroke-width="1.5" transform="translate('+(a+.64*(c-a))+' '+(b+.64*(d-b))+') scale('+iconScale+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')"/>'}).join('');
+  return '<g class="rgroup" opacity="'+(focus&&focus!==l.id?.18:1)+'"><polyline class="routepath" points="'+path+'" stroke="var(--maplabel)" stroke-width="'+8*strokeScale+'"/><polyline class="routepath sample-hit" role="button" tabindex="0" aria-label="突出'+r.num+'路" data-route="'+l.id+'" points="'+path+'" stroke="'+col(l.id)+'" stroke-width="'+5*strokeScale+'"/>'+arrows+'</g>'
  }).join('');
- document.querySelector('#pins').innerHTML=pins.map(({k,x,y,wx,wy,n,metro,current,located,end,dim,label,hint})=>{
+ document.querySelector('#pins').innerHTML=pins.map(({k,x,y,wx,wy,n,metro,current,located,end,dim,label,hint,font,major})=>{
   const b=positions.get(k),one=oneWayTo[k];
   const title=[n,P[k][4],directionHint(k),current?'当前站':'',located?'已定位':''].filter(Boolean).join('，');
   let caption='';
   if(b){
-   const dx=b.x-x+2,dy=b.y-y+b.height-6-(hint?16:0);
-   caption='<text class="name" x="'+(dx+(metro?19:0))+'" y="'+dy+'">'+label+'</text>';
-   if(hint)caption+='<text class="name" style="font-size:12px" x="'+dx+'" y="'+(dy+16)+'">'+hint+'</text>';
-   if(metro)caption+='<g transform="translate('+dx+' '+(dy-12)+')"><rect width="15" height="14" rx="3" fill="var(--maptext)"/><text x="7" y="10" text-anchor="middle" font-size="10" fill="var(--maplabel)">M</text></g>';
+   const dx=b.x-x+2,dy=b.y-y+b.height-6-(hint?hintHeight:0);
+   const onLeft=b.x+b.width<=x;
+   const edge=onLeft?b.x+b.width-x-2:dx;
+   const badgeX=onLeft?edge-textWidth(label,font)-19*overlayScale:dx;
+   const mainX=edge+(!onLeft&&metro?19*overlayScale:0);
+   const anchor=onLeft?' text-anchor="end"':'';
+   const route=focus||lines.find(l=>R[l.id].st.includes(k))?.id;
+   const color=(current||located)&&route?'fill:'+col(route)+';':'';
+   caption='<text class="name" style="'+color+'font-weight:'+(major?700:500)+';font-size:'+font+'px" x="'+mainX+'" y="'+dy+'"'+anchor+'>'+esc(label)+'</text>';
+   if(hint)caption+='<text class="name sample-subname" style="'+color+'font-size:'+11*overlayScale+'px" x="'+edge+'" y="'+(dy+hintHeight)+'"'+anchor+'>'+esc(hint)+'</text>';
+   if(metro)caption+='<g transform="translate('+badgeX+' '+(dy-12*overlayScale)+') scale('+overlayScale+')"><circle cx="8" cy="7" r="8" fill="#C5003E"/><text x="8" y="11" text-anchor="middle" font-size="11" fill="#fff">2</text></g>';
    const ex=Math.max(b.x,Math.min(x,b.x+b.width))-x,ey=Math.max(b.y,Math.min(y,b.y+b.height))-y,len=Math.hypot(ex,ey);
    if(len>26)caption='<line x1="'+ex*12/len+'" y1="'+ey*12/len+'" x2="'+ex+'" y2="'+ey+'" stroke="var(--maptext)" stroke-width="1" pointer-events="none"/>'+caption;
   }
-  return '<g class="stop '+(end?'end':'ordinary')+(current?' current':'')+(located?' located':'')+'" role="button" tabindex="0" data-station="'+k+'" aria-label="'+title+'" transform="translate('+wx+' '+wy+') scale('+iconScale+')" opacity="'+(dim?.7:1)+'"><title>'+title+'</title><circle r="13" fill="transparent"/>'+
+  return '<g class="stop '+(end?'end':'ordinary')+(current?' current':'')+(located?' located':'')+(one?' one':'')+'" role="button" tabindex="0" data-station="'+k+'" aria-label="'+esc(title)+'" transform="translate('+wx+' '+wy+') scale('+iconScale+')" opacity="'+(dim?.7:1)+'"><title>'+esc(title)+'</title><circle r="13" fill="transparent"/>'+
    (located?'<circle r="13" fill="none" stroke="var(--maptext)" stroke-width="2" stroke-dasharray="3 2"/>':'')+(current?'<circle class="halo" r="10"/>':'')+
    (one?'<path class="dot" d="M0 -7 7 0 0 7 -7 0Z"':'<circle class="dot" r="5"')+' fill="'+(current||located?'var(--ui-accent)':'var(--maplabel)')+'" stroke="var(--ui-accent)" stroke-width="2"/>'+caption+'</g>';
  }).join('');

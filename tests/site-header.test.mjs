@@ -24,9 +24,10 @@ test('city search, radius and the single point-picking button sit in the map hea
  const bar=html.match(/<header class="maphead[^>]*>[\s\S]*?<\/header>/)?.[0]||'';
  for(const id of ['cityPicker','searchForm','q','kind','journeyHistoryToggle','pick','radiusForm'])assert.ok(bar.includes('id="'+id+'"'),id);
  assert.match(bar,/id="pick"[^>]*aria-pressed="false"[^>]*>[\s\S]*?<svg/);
- assert.doesNotMatch(html,/class="rail"|id="ambientToggle"/);
+ assert.doesNotMatch(html,/class="rail"/);
+ assert.match(bar,/id="navReset"[\s\S]*id="ambientToggle"[^>]*aria-pressed="true"/);
  const js=readFileSync(new URL('atlas.mjs',local),'utf8');
- assert.doesNotMatch(js,/在地图上选点找站|\$\('ambientToggle'\)|\$\('guideNav'\)/);
+ assert.doesNotMatch(js,/在地图上选点找站|\$\('guideNav'\)/);
  assert.match(js,/\$\('pick'\)\.setAttribute\('aria-pressed',String\(picking\)\)/);
 });
 test('map controls are inside the canvas and routine status has no footer row',()=>{

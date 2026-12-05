@@ -1,16 +1,33 @@
-import {point,cleanStation,lineNumber,positionKey,samePlatform as sameMappedPlatform} from './model.mjs';
+import {point,cleanStation,positionKey,stationNameParts,esc,samePlatform as sameMappedPlatform} from './model.mjs';
+import {badgeMarkup,railLineBadge,missingRailColor} from './metro-transfers.mjs';
 import {layoutLabels} from './label-layout.mjs';
+import {mapOverlayScale} from './map-scale.mjs';
 
 export const palette=['#20674c','#aa552f','#356795','#80528b','#93701c','#187a77','#a34563','#526794'];
 export const darkPalette=['#91dab0','#f2aa77','#9ac5f1','#d6a5e0','#e0c473','#83cfc9','#eea4b9','#aabdec'];
-export function routeColor(i){return (document.documentElement.dataset.theme==='dark'?darkPalette:palette)[i%palette.length]}
+export function routeColor(i,line){
+ const badge=railLineBadge(line);
+ if(badge)return badge.color||missingRailColor;
+ return (document.documentElement.dataset.theme==='dark'?darkPalette:palette)[i%palette.length];
+}
 
 // AMap may write into coordinate arrays. Give it a copy and preserve native LngLat instances.
 export const sdkPosition=pos=>Array.isArray(pos)?pos.slice():pos;
 
-const family='"Microsoft YaHei", sans-serif';
-const small={size:13,weight:600,height:18},major={size:15,weight:700,height:21},shield={size:13,weight:700,height:18};
-function font(style){return style.weight+' '+style.size+'px/'+style.height+'px '+family}
+const family='DengXian, "PingFang SC", "Noto Sans CJK SC", sans-serif';
+const ordinary={size:15,weight:500,height:20};
+const major={size:18,weight:700,height:23};
+const secondary={size:11,weight:400,height:15};
+function font(style,scale=1){return style.weight+' '+style.size*scale+'px/'+style.height*scale+'px '+family}
+function paintName(pin,direction=''){
+ const {name,subtitle}=pin.name;
+ const subline=[subtitle,direction].filter(Boolean).join(' · ');
+ if(pin.subline!==subline||pin.shown!==pin.badges){
+  pin.subline=subline;pin.shown=pin.badges;
+  pin.label.innerHTML='<span class="map-label-main">'+esc(name)+(pin.badges||'')+'</span>'+
+   (subline?'<span class="map-label-sub">'+esc(subline)+'</span>':'');
+ }
+}
 
 // At street zoom most of a city's network is outside the viewport. Group adjacent
 // vertices once so distant sections need no calls to the SDK's screen projection.
@@ -31,14 +48,14 @@ function viewBounds(map,w,h){
  return {left:sw[0]-dx,right:ne[0]+dx,bottom:sw[1]-dy,top:ne[1]+dy};
 }
 
-export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
- let layers=[],routes=[],pins=[],badges=[],choicePins=[],bounds=[],selected='',frame=0,located=null,contextStation=null,contextLine='',picking=false;
- const ambient=new Map();
+export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,transfers=()=>[]}){
+ let layers=[],routes=[],pins=[],choicePins=[],bounds=[],selected='',frame=0,located=null,contextStation=null,contextLine='',picking=false;
+ const ambient=new Map(),byId=new Map();
  const container=map.getContainer(),ctx=document.createElement('canvas').getContext?.('2d'),widths=new Map();
  function add(layer){layers.push(layer);map.add(layer);return layer}
  function resetLayers(){
-  if(layers.length)map.remove(layers);
-  layers=[];bounds=[];routes=[];pins=[];badges=[];choicePins=[];
+  byId.clear();if(layers.length)map.remove(layers);
+  layers=[];bounds=[];routes=[];pins=[];choicePins=[];
  }
  function clear(){resetLayers();located=contextStation=null;contextLine=selected='';widths.clear();scheduleLabels()}
  function marker(pos,el,fn,z){
@@ -64,7 +81,7 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
    let a=ambient.get(key);
    if(!a){
     const el=dot('ambient',s.name),label=document.createElement('span');
-    label.className='map-label';label.hidden=true;label.style.font=font(small);el.append(label);
+    label.className='map-label';label.hidden=true;el.append(label);
     a={el,label,pos:point(s.location),visible:false};
     const activate=()=>onAmbient(a.s,picking);
     el.tabIndex=0;el.setAttribute('role','button');
@@ -76,8 +93,10 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
    }
    a.s=s;
    const caption=[s.name||'公交站台',s.directionLabel].filter(Boolean).join(' · ');
-   if(a.label.textContent!==caption){
-    a.label.textContent=a.el.title=caption;a.el.setAttribute('aria-label',caption);a.m.setTitle?.(caption);
+   if(a.caption!==caption){
+    a.caption=caption;a.name=stationNameParts(s.name||'公交站台');a.subline=undefined;
+    paintName(a,s.directionLabel);
+    a.el.title=caption;a.el.setAttribute('aria-label',caption);a.m.setTitle?.(caption);
    }
   }
   scheduleLabels();
@@ -87,54 +106,61 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   if(set.length)map.setFitView(set,true,[45,50,50,50],17);scheduleLabels();
  }
  function scheduleLabels(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;placeLabels()})}
- map.on('zoomstart',()=>container.classList?.add('atlas-zooming'));
- map.on('zoomend',()=>{container.classList?.remove('atlas-zooming');scheduleLabels()});
- map.on('moveend',scheduleLabels);map.on('resize',scheduleLabels);
+ for(const event of ['zoomchange','zoomend','moveend','resize'])map.on(event,scheduleLabels);
  function project(pos){
   const p=map.lngLatToContainer(sdkPosition(pos));
   if(!p)return null;
   const x=p.x??p.getX?.(),y=p.y??p.getY?.();return Number.isFinite(x)&&Number.isFinite(y)?{x,y}:null;
  }
- function measure(text,style){
-  const key=style.weight+' '+style.size+' '+text;
+ function measure(text,style,scale){
+  const size=style.size*scale,key=style.weight+' '+size+' '+text;
   if(!widths.has(key)){
    let w;
    if(ctx){
-    ctx.font=style.weight+' '+style.size+'px '+family;
+    ctx.font=style.weight+' '+size+'px '+family;
     const m=ctx.measureText(text);w=Math.max(m.width,(m.actualBoundingBoxLeft||0)+(m.actualBoundingBoxRight||0));
-   }else w=Array.from(text).length*style.size;
+   }else w=Array.from(text).length*size;
    if(widths.size>=2048)widths.clear();
    widths.set(key,Math.ceil(w));
   }
   return widths.get(key);
  }
  function placeLabels(){
-  if(!pins.length&&!badges.length&&!ambient.size)return;
-  const w=container.clientWidth,h=container.clientHeight,zoom=map.getZoom();
+  const zoom=map.getZoom(),scale=mapOverlayScale(zoom);
+  container.style?.setProperty('--map-overlay-scale',scale);
+  for(const route of routes){
+   const width=strokeWidth(route.id,scale);
+   if(width!==route.width){route.width=width;route.path.setOptions({strokeWeight:width})}
+  }
+  if(!pins.length&&!choicePins.length&&!ambient.size)return;
+  const w=container.clientWidth,h=container.clientHeight;
   if(!w||!h)return;
   const diameter=Math.max(6,Math.min(13,Math.round(zoom-4)));
   container.style?.setProperty('--atlas-dot',diameter+'px');
   const labels=[],markers=[],segments=[],occupied=new Set();
-  function candidate(el,pos,style,gap,priority,isBadge=false){
+  function candidate(el,pos,width,height,gap,priority){
    if(!pos||pos.x<0||pos.x>w||pos.y<0||pos.y>h)return;
-   const size=measure(el.textContent,style);
-   labels.push({id:el,...pos,width:size+(isBadge?12:2),height:style.height+(isBadge?4:2),gap,priority});
+   labels.push({id:el,...pos,width,height,gap,priority});
+  }
+  function stationCandidate(p,pos,style,gap,priority){
+   const count=p.transfers?.length||0,sub=p.subline;
+   const labelFont=font(style,scale);
+   if(p.label.style.font!==labelFont)p.label.style.font=labelFont;
+   const width=Math.max(measure(p.name.name,style,scale)+count*24*scale,sub?measure(sub,secondary,scale):0);
+   const height=(Math.max(style.height,count?22:0)+(sub?secondary.height:0))*scale;
+   candidate(p.label,pos,width+4,height+4,gap,priority);
   }
   for(const p of pins){
    if(p.active||p.current||p.isLocated)occupied.add(p.key);
    p.label.hidden=true;
    const pos=project(p.m.getPosition());if(!pos)continue;
    const radius=(diameter+p.grow)/2+(p.current||p.isLocated?3:1);markers.push({...pos,radius});
-   if(p.current||p.isLocated||p.active&&(p.end||zoom>=15||selected&&zoom>=12)){
+   if(p.current||p.isLocated||p.active&&(p.end||p.transfers.length||zoom>=15||selected&&zoom>=12)){
     const background=ambient.get(p.key)?.s;
     const direction=p.s.directionLabel||(background&&!background.coincident&&cleanStation(p.s.name)===cleanStation(background.name)?background.directionLabel:'');
-    const caption=p.name+(zoom>=16&&direction?' · '+direction:'');
-    if(p.label.textContent!==caption)p.label.textContent=caption;
-    candidate(p.label,pos,p.font,radius+3,p.isLocated?0:p.current?1:p.end?2:4);
+    paintName(p,zoom>=16?direction:'');
+    stationCandidate(p,pos,p.font,radius+3,p.isLocated?0:p.current?1:p.end?2:p.transfers.length?3:4);
    }
-  }
-  for(const b of badges){
-   b.el.hidden=true;if(!selected||b.id===selected)candidate(b.el,project(b.m.getPosition()),shield,8,3,true);
   }
   for(const p of choicePins){
    const location=p.m.getPosition();occupied.add(positionKey(location));
@@ -151,7 +177,7 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
    if(visible&&(x<visible.left||x>visible.right||y<visible.bottom||y>visible.top))continue;
    const pos=project(a.pos);if(!pos)continue;
    const radius=diameter/2+2;markers.push({...pos,radius});
-   if(zoom>=16)candidate(a.label,pos,small,radius+3,5);
+   if(zoom>=16)stationCandidate(a,pos,ordinary,radius+3,5);
   }
   if(!labels.length)return;
   for(const r of routes)for(const c of r.chunks){
@@ -159,7 +185,7 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
    let prev=null;
    for(const pt of c.points){
     const p=project(pt);
-    if(prev&&p)segments.push([prev.x,prev.y,p.x,p.y,(r.id===selected?7:5)/2+2]);
+    if(prev&&p)segments.push([prev.x,prev.y,p.x,p.y,r.width/2+2]);
     prev=p;
    }
   }
@@ -167,7 +193,10 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   for(const item of labels){
    const box=placed.get(item.id);if(!box)continue;
    item.id.style.setProperty('--label-x',(box.x-item.x)+'px');
-   item.id.style.setProperty('--label-y',(box.y-item.y)+'px');item.id.hidden=false;
+   item.id.style.setProperty('--label-y',(box.y-item.y)+'px');
+   const alignment=box.x+box.width<=item.x?'end':box.x>=item.x?'start':'center';
+   item.id.style.setProperty('--label-align',alignment);
+   item.id.hidden=false;
   }
  }
  function choices(items,act,center,radius){
@@ -182,7 +211,7 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   if(!point(s.location))return;
   const el=dot('',s.name),label=document.createElement('span');label.className='map-label';label.hidden=true;el.append(label);
   const m=mark(s.location,el,()=>onStop(s),current?180:ends.length?115:100);
-  pins.push({m,el,label,s,key:positionKey(s.location),ids,ends,current,temporary});
+  pins.push({m,el,label,s,name:stationNameParts(s.name||'站台'),key:positionKey(s.location),ids,ends,current,temporary});
   if(!temporary&&(!routes.length||current))bounds.push(m);
  }
  function detail(station,lines,focus,locatedStop){
@@ -192,14 +221,11 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   resetLayers();contextStation=station;contextLine=lines[0]?.id;
   const stops=new Map();
   lines.forEach((l,i)=>{
-   const ci=l.colorIndex??i,color=routeColor(ci);
+   const ci=l.colorIndex??i,color=routeColor(ci,l);
+   byId.set(l.id,{line:l,color});
    if(l.path?.length>1){
     const path=add(new A.Polyline({path:l.path.map(sdkPosition),strokeColor:color,strokeWeight:5,showDir:true,lineJoin:'round',lineCap:'round',bubble:false,zIndex:55}));
     path.on('click',()=>onRoute(l.id));routes.push({id:l.id,path,chunks:routeChunks(l.path)});bounds.push(path);
-    const el=document.createElement('div');el.className='atlas-badge';el.textContent=lineNumber(l.name);el.style.font=font(shield);
-    el.style.setProperty('--ink',palette[ci%palette.length]);el.title=l.name;el.hidden=true;
-    const badge=mark(l.path[Math.floor((.38+(i%5)*.07)*l.path.length)],el,()=>onRoute(l.id),140);
-    if(badge)badges.push({id:l.id,m:badge,el});
    }
    (l.via_stops||[]).forEach((s,j)=>{
     if(!point(s.location))return;
@@ -216,20 +242,34 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   for(const p of pins){
    const {el,label,s,current,ends}=p;
    p.isLocated=sameMappedPlatform(s,located);p.active=!selected||p.ids.has(selected);
+   const id=p.ids.has(selected)?selected:p.ids.size===1?p.ids.values().next().value:'';
+   p.transfers=transfers(s,byId.get(id)?.line);
+   p.badges=badgeMarkup(p.transfers);
+   el.title=[s.name,...p.transfers.map(b=>b.title)].join(' · ');p.m.setTitle?.(el.title);
    p.end=ends.find(([id])=>!selected||id===selected);
    const type=current?'current':p.end?'end':'ordinary';
-   el.className='atlas-pin '+type+(p.isLocated?' located':'');
+   el.className='atlas-pin '+type+(s.one?' one':'')+(p.isLocated?' located':'');
    p.grow=p.isLocated?8:current?6:p.end?3:0;el.style.setProperty('--pin-grow',p.grow+'px');
-   p.font=current||p.isLocated||p.end?major:small;label.style.font=font(p.font);
-   p.name=(p.isLocated?'定位 · ':current?'当前站 · ':p.end?p.end[1]+' · ':'')+(s.name||'站台');
+   p.font=p.end||p.transfers.length?major:ordinary;
+   if(current||p.isLocated){
+    const route=byId.get(selected)||byId.get(p.ids.values().next().value)||byId.values().next().value;
+    label.style.color=route?.color||'var(--ui-accent)';
+   }else label.style.color='';
    el.style.opacity=p.active||current||p.isLocated?'1':'.18';
    p.m.setzIndex?.(p.isLocated?190:current?180:p.end?115:p.active?100:75);
   }
  }
+ function strokeWidth(id,scale){
+  return Math.round((id===selected?7:5)*scale*10)/10;
+ }
  function highlight(focus){
   selected=focus;
-  for(const {id,path} of routes){const active=!focus||focus===id;path.setOptions({strokeOpacity:active?.94:.18,strokeWeight:focus===id?7:5,zIndex:active?60:54})}
-  for(const {id,m} of badges)m.setzIndex?.(id===focus?155:140);
+  const scale=mapOverlayScale(map.getZoom());
+  for(const route of routes){
+   const active=!focus||focus===route.id;
+   route.width=strokeWidth(route.id,scale);
+   route.path.setOptions({strokeOpacity:active?.94:.18,strokeWeight:route.width,zIndex:active?60:54});
+  }
   updatePins();scheduleLabels();
  }
  function locate(stop){
@@ -239,5 +279,5 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop}){
   located=stop;if(!pins.some(p=>sameMappedPlatform(stop,p.s)))addPin(stop,new Set(),[],false,true);
   updatePins();map.setZoomAndCenter(Math.max(17,map.getZoom()),sdkPosition(stop.location),true);scheduleLabels();return true;
  }
- return {clear,fit,choices,detail,highlight,locate,setAmbient,setPicking:flag=>{picking=Boolean(flag)}};
+ return {refreshTransfers(){updatePins();scheduleLabels()},clear,fit,choices,detail,highlight,locate,setAmbient,setPicking:flag=>{picking=Boolean(flag)}};
 }

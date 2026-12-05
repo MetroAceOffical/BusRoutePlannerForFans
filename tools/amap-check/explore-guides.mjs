@@ -90,5 +90,5 @@ export function createTrailLabels(stage,project){
   }
   ink.innerHTML=arrows.join('')+marks.join('');
  }
- set(empty);return {set,paint};
+ set(empty);return {set,paint,get active(){return cards.length>0}};
 }

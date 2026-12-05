@@ -1,4 +1,5 @@
 import {esc,lineNumber} from './model.mjs';
+import {badgeMarkup} from './metro-transfers.mjs';
 import {rideStopInfo} from './explore-ride-stops.mjs';
 
 // A common 24-unit grid keeps these marks legible in the compact map controls.
@@ -26,13 +27,23 @@ const shapes={
  hint:'<path d="M9 18c0-4-4-4.3-4-9a7 7 0 0 1 14 0c0 4.7-4 5-4 9Zm1 3h4"/>',
  plus:'<path d="M4 12h16m-8-8v16"/>',
  minus:'<path d="M4 12h16"/>',
+ direction:'<path d="M4 8h16l-4-4m4 12H4l4 4"/>',
+ swapVertical:'<path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
+ platforms:'<path d="M9 15c-3-3-5-5-5-8a5 5 0 0 1 10 0c0 3-2 5-5 8Z"/><circle cx="9" cy="7" r="1.5"/><path d="M17 9a4 4 0 0 1 4 4c0 3-2 5-4 7-2-2-3-4-4-5"/><circle cx="17" cy="13" r="1"/>',
+ refresh:'<path d="M20 10a8 8 0 0 0-13-5L4 8m0-5v5h5m-5 6a8 8 0 0 0 13 5l3-3m0 5v-5h-5"/>',
+ home:'<path d="m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9"/>',
+ share:'<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.3 10.7 7.4-4.4m-7.4 7 7.4 4.4"/>',
+ copy:'<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 4H4v12"/>',
+ schedule:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
+ sequenceList:'<path d="M6 4v16m6-16h8m-8 8h8m-8 8h8"/><path d="M5 4h2m-2 8h2m-2 8h2" stroke-width="3.5"/>',
+ sequenceSnake:'<path d="M4 5h13a3 3 0 0 1 0 6H7a3 3 0 0 0 0 6h13"/><circle cx="4" cy="5" r="2" fill="currentColor" stroke="none"/><circle cx="20" cy="17" r="2" fill="currentColor" stroke="none"/>',
 };
 export function icon(name){
  if(!Object.hasOwn(shapes,name))return '';
  return '<svg class="journey-icon" data-icon="'+name+'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+shapes[name]+'</svg>';
 }
 
-export function journeyLegs(legs,locatable=false){
+export function journeyLegs(legs,locatable=false,transfers){
  const rows=legs.map((leg,index)=>{
   const mode=leg.type==='walk'?'walk':leg.mode==='metro'?'metro':'bus';
   const distance=Number.isFinite(leg.distance)&&leg.distance>=0?Math.round(leg.distance)+' 米':'';
@@ -49,7 +60,7 @@ export function journeyLegs(legs,locatable=false){
    stopNames.map((name,i)=>{
     const pos=leg.stopLocations?.[i],canLocate=locatable&&Array.isArray(pos)&&pos.length===2&&pos.every(Number.isFinite);
     const content=canLocate?'<button type="button" class="leg-locate" data-x="locate-leg-'+index+'-stop-'+i+'" title="在地图上定位'+esc(name)+'" aria-label="在地图上定位'+esc(name)+'">'+esc(name)+'</button>':esc(name);
-    return '<div role="listitem">'+(!i?'<b>上车</b> ':i===stopNames.length-1?'<b>下车</b> ':'')+content+'</div>';
+    return '<div role="listitem">'+(!i?'<b>上车</b> ':i===stopNames.length-1?'<b>下车</b> ':'')+content+badgeMarkup(transfers?.({name,location:pos},leg))+'</div>';
    }).join('')+'</div></details>':
    '<small class="leg-unavailable">途经站序未记录</small>';
   return '<li class="leg-ride">'+symbol+'<div class="leg-copy"><div class="leg-heading"><strong class="leg-title"><span class="sr">'+
@@ -62,25 +73,27 @@ export function journeyLegs(legs,locatable=false){
 
 const actions={
  'hist-edit':'edit','edit-history-back':'history',
- device:'device',pick:'place',start:'explore',finish:'destination',retryfinish:'reset',near:'place',return:'back',
+ device:'device',pick:'place','swap-ends':'swapVertical',start:'explore',finish:'destination',retryfinish:'reset',near:'place','refresh-near':'refresh',return:'back',
  undo:'undo',hint:'hint',answer:'explore',closehelp:'collapse',history:'history',
  'hist-close':'close','hist-list':'back','hist-use':'explore','hist-clear':'delete','hist-confirm':'delete','hist-cancel':'close',
  'hist-tab-origin':'origin','hist-tab-destination':'destination','hist-tab-journeys':'history',
- 'edit-origin':'origin','edit-destination':'destination',delete:'delete'
+ 'edit-origin':'origin','edit-destination':'destination',delete:'delete',
+ share:'share','copy-share':'copy','close-share':'close'
 };
-const iconOnlyActions=new Set(['device','undo','closehelp','history','hist-close','hist-list','delete']);
+const iconOnlyActions=new Set(['device','pick','swap-ends','refresh-near','undo','closehelp','history','hist-close','hist-list','delete','share','copy-share','close-share']);
 const buttonBody=(glyph,label,iconOnly)=>glyph+'<span'+(iconOnly?' class="sr"':'')+'>'+esc(label)+'</span>';
-export function actionButton(action,label,css='btn',disabled=false){
+export function actionButton(action,label,css='btn',disabled=false,pressed){
  let name=Object.hasOwn(actions,action)?actions[action]:'';
  if(!name&&/^recent-/.test(action))name='history';
  if(!name&&/^place-/.test(action))name='place';
  const glyph=icon(name),iconOnly=iconOnlyActions.has(action);
  return '<button type="button" class="'+esc(css)+(glyph?' journey-action':'')+(iconOnly?' journey-icon-only':'')+
-  '" data-x="'+esc(action)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'"'+(disabled?' disabled':'')+'>'+
+  '" data-x="'+esc(action)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'"'+(disabled?' disabled':'')+
+  (pressed===undefined?'':' aria-pressed="'+pressed+'"')+'>'+
   (glyph?buttonBody(glyph,label,iconOnly):esc(label))+'</button>';
 }
 
-const compactIcons=new Set(['info','device','close','search','undo','back','reset','fit','plus','minus','collapse']);
+const compactIcons=new Set(['info','device','close','search','undo','back','home','reset','fit','plus','minus','collapse']);
 export function decorateAction(button,name,label,iconOnly=compactIcons.has(name)){
  const glyph=icon(name);
  button.setAttribute('aria-label',label);
@@ -95,7 +108,7 @@ export function decorateMapControls(doc){
  // Fullscreen and exploration toggles already own an SVG and update their
  // child labels at runtime. Other dynamic text controls retain that ownership.
  for(const [selector,name] of [
-  ['#navBack','back'],['#navReset','reset'],['#resetZoom','fit'],['#zoomIn','plus'],['#zoomOut','minus'],
+  ['#navBack','back'],['#navReset','home'],['#resetZoom','fit'],['#zoomIn','plus'],['#zoomOut','minus'],
   ['#stopRetry','reset'],['#searchForm > .primary','search'],['#closeAccess','close']
  ]){
   const button=doc.querySelector(selector);

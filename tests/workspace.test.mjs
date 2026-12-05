@@ -45,6 +45,6 @@ test('denial, timeout, unavailable service and obsolete requests never pick anot
  await assert.rejects(locateDevice(A,geo),/识别所在城市/);
 });
 test('dragging adjusts the intended panel and leaves a usable map at both extremes',()=>{
- assert.equal(splitSize('col',1000,600),40);assert.equal(splitSize('row',600,450),25);assert.equal(splitSize('bar',800,160),20);
- assert.equal(splitSize('col',1000,0),62);assert.equal(splitSize('row',800,800),16);assert.equal(splitSize('bar',800,799),40);
+ assert.equal(splitSize('col',1000,600),40);assert.equal(splitSize('row',600,450),25);
+ assert.equal(splitSize('col',1000,0),62);assert.equal(splitSize('row',800,800),16);
 });

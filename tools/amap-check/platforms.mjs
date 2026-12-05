@@ -1,7 +1,18 @@
-import {cleanStation,lineNumber,point} from './model.mjs';
+import {cleanStation,lineNumber,point,positionKey} from './model.mjs';
 
 const xy=p=>point(p)?.join(',')||'';
 const inBox=(p,b)=>p&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3];
+export function platformDirections(stop,lines){
+ const location=positionKey(stop.location),name=cleanStation(stop.name),matched=new Map();
+ if(!location||!name)return [];
+ for(const line of lines){
+  if(!line.id||!line.via_stops?.length||matched.has(line.id))continue;
+  const boardIndex=line.via_stops.findIndex(p=>positionKey(p.location)===location&&
+   ((stop.id&&p.id===stop.id)||cleanStation(p.name)===name));
+  if(boardIndex>=0)matched.set(line.id,{...line,ready:true,boardIndex,boardable:boardIndex<line.via_stops.length-1});
+ }
+ return [...matched.values()];
+}
 export function lineHints(p){
  const fromAddress=String(p.address||'').split(/[;；、|]/).map(x=>x.trim()).filter(x=>x.length<=32&&/^(?:[\u4e00-\u9fa5A-Za-z]*\d+[A-Za-z]*路(?:区间|快车)?|.{1,18}(?:专线|公交线|接驳线))$/.test(x));
  return [...new Set([...(p.buslines||[]).map(l=>lineNumber(l.name||'')).filter(n=>n!=='公交线路'),...fromAddress])];

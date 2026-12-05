@@ -12,13 +12,11 @@
 .locate-control{display:inline-grid;place-items:center}.locate-control[aria-busy=true]{color:var(--ui-accent);cursor:progress}
 .split-grip{display:none}
 .atlas-fullscreen #mapPage{gap:0}
-.atlas-fullscreen #searchToolbar{flex:0 0 var(--search-share,auto)}
 .atlas-fullscreen .split-grip{display:grid;place-items:center;touch-action:none;user-select:none;background:var(--ui-bg);outline-offset:-2px}
 .split-grip::after{content:"";background:var(--ui-muted);opacity:.7}
 .split-grip:is(:focus-visible,:hover)::after,.dragging-split .split-grip::after{background:var(--ui-accent);opacity:1}
-.atlas-fullscreen #toolbarGrip,.atlas-fullscreen.split-stacked #panelGrip{cursor:row-resize;min-height:13px}
-.atlas-fullscreen #toolbarGrip{flex:0 0 13px}
-#toolbarGrip::after,.split-stacked #panelGrip::after{width:40px;height:2px}
+.atlas-fullscreen.split-stacked #panelGrip{cursor:row-resize;min-height:13px}
+.split-stacked #panelGrip::after{width:40px;height:2px}
 .atlas-fullscreen #splitWorkspace{gap:0;grid-template-columns:minmax(0,1fr) 13px minmax(0,var(--detail-share,32%));grid-template-rows:minmax(0,1fr);align-content:stretch}
 .atlas-fullscreen #panelGrip{cursor:col-resize}
 #panelGrip::after{width:2px;height:40px}
@@ -27,18 +25,31 @@
 .atlas-detail-hidden #panelGrip,.atlas-detail-hidden #detailPanel{display:none}
 .dragging-split{user-select:none}
 /* Square UI surfaces. Keep circles for transit points and the station sequence. */
-body :is(button,input,select,dialog,.editionTag,.rail,.metro,.pill,.rCard,.rnum,.chip,.atlas-badge,.map-label,.panel,.seqJump,.switch){border-radius:0!important}
+body :is(button,input,select,dialog,.editionTag,.rail,.metro,.pill,.rCard,.rnum,.chip,.map-label,.panel,.seqJump,.switch){border-radius:0!important}
 .mapwrap svg rect{rx:0}
-.maphead.toolbar{padding:8px 12px;border:0;border-bottom:1px solid var(--ui-line);align-content:center}
+.maphead.toolbar{--toolbar-gap:6px;gap:var(--toolbar-gap);padding:8px 12px;border:0;border-bottom:1px solid var(--ui-line);align-content:center}
 .maphead.toolbar #searchForm{flex:1 1 19rem;min-width:min(100%,15rem)}
+.maphead.toolbar #searchForm,.maphead.toolbar .map-actions{gap:var(--toolbar-gap)}
+.maphead.toolbar .map-actions{justify-content:flex-end}
+.maphead.toolbar :is(#q,#kind,#cityTrigger){height:var(--ui-control-height)}
 .maphead.toolbar #q{max-width:none}
-.maphead.toolbar #radiusForm{flex:1 0 100%;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--ui-line);font-size:13px}
+.maphead.toolbar :is(#searchForm>.primary,.map-actions button){min-height:var(--ui-control-height)}
+.maphead.toolbar :is(#searchForm>.primary,.map-actions button:not(#detailToggle)){
+ position:relative;flex:none;display:inline-grid;place-items:center;width:var(--ui-control-height);min-width:var(--ui-control-height);padding:0
+}
+.maphead.toolbar :is(#searchForm>.primary,.map-actions button) svg{width:18px;height:18px}
+.maphead.toolbar #radiusForm{flex:1 0 100%;flex-wrap:wrap;gap:var(--toolbar-gap);padding-top:8px;border-top:1px solid var(--ui-line);font-size:13px;font-variant-numeric:tabular-nums}
+.maphead #radiusForm :is(button,input){min-height:var(--ui-control-height)}
+.maphead #radiusForm input{width:70px}
 .maphead #radiusForm label{margin-inline-end:4px;color:var(--ui-muted)}
-.map-actions .map-pick{display:inline-grid;place-items:center;width:36px;height:36px;padding:0;color:var(--ui-muted);background:var(--ui-surface)}
-.map-actions .map-pick[aria-pressed=true]{color:var(--ui-on-accent);background:var(--ui-accent);border-color:var(--ui-accent)}
-.mapstage>.zoom{position:absolute;z-index:2;right:9px;bottom:26px;display:flex;flex-direction:column;gap:0;max-height:calc(100% - 78px);overflow:auto;overscroll-behavior:contain;box-shadow:var(--ui-shadow);background:var(--ui-surface)}
-.mapstage>.zoom>button{flex:none;width:36px;min-height:36px;padding:0}
+.maphead.toolbar .map-actions button[aria-pressed=true]{color:var(--ui-on-accent);background:var(--ui-accent);border-color:var(--ui-accent)}
+.maphead.toolbar .map-actions button[aria-pressed=true]:hover{background:var(--ui-accent-hover);border-color:var(--ui-accent-hover)}
+@media(min-width:691px){.maphead.toolbar:has(.map-stops:not([hidden])) #searchForm{flex-basis:16rem}}
+.mapstage>.zoom{position:absolute;z-index:2;right:9px;bottom:26px;display:flex;flex-direction:column;gap:0;max-height:calc(100% - 78px);overflow:auto;scrollbar-width:none;overscroll-behavior:contain;box-shadow:var(--ui-shadow);background:var(--ui-surface)}
+.mapstage :is(.zoom>button,#fullscreenToggle){flex:none;display:grid;place-items:center;width:var(--ui-control-height);min-height:var(--ui-control-height);padding:0}
+.mapstage :is(.zoom>button,#fullscreenToggle) svg{width:18px;height:18px}
 .mapstage>.zoom>button+button{border-top:0}
 .mapstage>.zoom>button:focus-visible{outline-offset:-3px}
 .map-feedback{position:absolute;z-index:2;left:9px;bottom:28px;max-width:min(25rem,calc(100% - 70px));padding:7px 10px;background:var(--ui-surface);border-inline-start:3px solid var(--ui-accent);box-shadow:var(--ui-shadow);color:var(--ui-text);font-size:13px;pointer-events:none}
-@media(max-width:690px){.maphead.toolbar #searchForm{flex-basis:100%}.mapstage>.zoom>button{width:40px;min-height:40px}}
+@media(max-width:690px){.maphead.toolbar #searchForm{flex-basis:100%}}
+@media(max-width:360px){.maphead.toolbar{--toolbar-gap:5px;padding-inline:7px}}

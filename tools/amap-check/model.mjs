@@ -7,6 +7,27 @@ export function point(p){
 export function coordinate(p){return point(p)?.map(n=>n.toFixed(5)).join(', ')||''}
 export const positionKey=p=>point(p)?.join(',')||'';
 export const cleanStation=n=>String(n||'').replace(/\s*[(（]公交(?:车)?站[）)]\s*$/u,'').trim();
+
+// Split names for display only. Keep the full provider name for matching and search.
+export function stationNameParts(value){
+ const full=String(value||'').trim();
+ let name='', depth=0, start=0, after=0;
+ const subtitles=[];
+ for(let i=0;i<full.length;i++){
+  const char=full[i];
+  if(char==='('||char==='（'){
+   if(depth++===0)start=i;
+  }else if((char===')'||char==='）')&&depth>0&&--depth===0){
+   const subtitle=full.slice(start+1,i).trim();
+   if(!subtitle)continue;
+   name+=full.slice(after,start);
+   subtitles.push(subtitle);
+   after=i+1;
+  }
+ }
+ name=(name+full.slice(after)).trim();
+ return name?{name,subtitle:subtitles.join(' · ')}:{name:full,subtitle:''};
+}
 export function samePlatform(a,b){
  if(!a||!b)return false;
  const x=positionKey(a.location),y=positionKey(b.location);

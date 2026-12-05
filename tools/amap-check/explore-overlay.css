@@ -32,7 +32,7 @@
 .explore-bubble-head strong { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .explore-bubble button {
   box-sizing: border-box;
-  min-height: 34px;
+  min-height: var(--ui-control-height);
   border: 1px solid var(--ui-line);
   border-radius: 0;
   font: inherit;
@@ -42,7 +42,7 @@
   background: var(--ui-subtle);
   cursor: pointer;
 }
-.explore-bubble .explore-dismiss {
+.explore-bubble button.explore-dismiss {
   flex: none;
   width: 28px;
   min-height: 28px;
@@ -52,7 +52,7 @@
   background: transparent;
   font-size: 21px;
 }
-.explore-actions { align-items: stretch; flex-wrap: wrap; }
+.explore-actions { align-items: stretch; flex-wrap: wrap; gap: var(--ui-action-gap); }
 .explore-actions button { flex: 1 1 auto; padding: 5px 9px; overflow-wrap: anywhere; }
 .explore-actions button:first-child:enabled {
   color: var(--ui-on-accent);
@@ -67,9 +67,9 @@
 .explore-bubble-note{margin:3px 0 8px;font-size:13px;line-height:1.45;color:var(--ui-muted);overflow-wrap:anywhere}
 /* AMap's wrapper stays at the geographic anchor when the visible badge shifts.
    Let only the actual badge or station dot receive pointer input. */
-.is-exploring .amap-marker:has(:is(.atlas-badge,.atlas-pin)),
-.is-exploring .amap-marker:has(:is(.atlas-badge,.atlas-pin)) > .amap-marker-content{pointer-events:none!important}
-.is-exploring .amap-marker :is(.atlas-badge,.atlas-pin){pointer-events:auto}
+.is-exploring .amap-marker:has(.atlas-pin),
+.is-exploring .amap-marker:has(.atlas-pin) > .amap-marker-content{pointer-events:none!important}
+.is-exploring .amap-marker .atlas-pin{pointer-events:auto}
 .trail-guide{position:absolute;inset:0;overflow:hidden;z-index:2;pointer-events:none;user-select:none}
 .trail-guide[hidden],.trail-card[hidden]{display:none}
 .trail-guide>svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}

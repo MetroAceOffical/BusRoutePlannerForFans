@@ -3,10 +3,11 @@ import {demoLocation,demoXY,demoStop} from './explore-demo.mjs';
 import {sampleScene,P} from './sample.mjs';
 import {sdkPosition} from './scene.mjs';
 import {trailStyles} from './explore-trail.mjs';
+import {mapOverlayScale,sampleOverlayScale} from './map-scale.mjs';
 
 export function exploreMap(get){
  const el=id=>document.getElementById(id),svg=el('map'),stage=el('mapStage'),choicesEl=el('expSampleChoices'),trailEl=el('expSampleTrail');
- let trails=[],key='',lastLegs=null,current=[],choiceFn=null,mid=null,rad=0,sampleLines=[],sampleBoard=null,sampleFocus='',scale=1,target=null;
+ let trails=[],trailStrokes=[],key='',lastLegs=null,current=[],choiceFn=null,mid=null,rad=0,sampleLines=[],sampleBoard=null,sampleFocus='',scale=1,target=null;
  const xy=(p)=>demoXY(point(p));
  function project(loc){
   const {map}=get();
@@ -24,6 +25,7 @@ export function exploreMap(get){
   svg.setAttribute('viewBox',[Math.max(0,Math.min(840-w,x-w/2)),Math.max(0,Math.min(485-h,y-h/2)),w,h].join(' '));
  }
  function sample(){
+  trailEl.style?.setProperty('--map-overlay-scale',sampleOverlayScale(scale));
   camera();sampleScene(sampleBoard,sampleLines,sampleFocus,null,scale);
   const [cx,cy]=mid?xy(mid.location):[0,0];
   choicesEl.innerHTML=(mid?'<circle cx="'+cx+'" cy="'+cy+'" r="'+(rad/5)+'" fill="var(--ui-accent)" fill-opacity=".11" stroke="var(--ui-accent)" stroke-dasharray="4 3" pointer-events="none"/>':'')+current.map((p,i)=>{
@@ -71,18 +73,36 @@ export function exploreMap(get){
  }
  function trail(legs,ends){
   const {map,A}=get();const sig=JSON.stringify([!!map,ends.map(p=>p&&[p.name,p.location])]);
-  if(sig===key&&legs===lastLegs)return;key=sig;lastLegs=legs;if(map&&trails.length)map.remove(trails);trails=[];trailEl.replaceChildren();
+  if(sig===key&&legs===lastLegs)return;key=sig;lastLegs=legs;if(map&&trails.length)map.remove(trails);trails=[];trailStrokes=[];trailEl.replaceChildren();
   const path=l=>(l.path||[]).map(point).filter(Boolean);
   const style=l=>trailStyles[l.type==='walk'?'walk':l.mode==='metro'?'metro':'bus'];
   const visible=legs.filter(l=>!l.pathMissing&&(l.type==='ride'||l.type==='walk'&&l.distance!==0&&l.distanceBasis!=='straight'));
   if(map){
-   visible.forEach(l=>{const pts=path(l),s=style(l);if(pts.length<2)return;trails.push(new A.Polyline({path:pts,strokeColor:s.color,strokeWeight:s.width,strokeOpacity:1,strokeStyle:s.dashed?'dashed':'solid',lineJoin:'round',bubble:true,zIndex:65}))});
+   const zoomScale=mapOverlayScale(map.getZoom());
+   for(const leg of visible){
+    const pts=path(leg),s=style(leg);
+    if(pts.length<2)continue;
+    const width=Math.round(s.width*zoomScale*10)/10;
+    const polyline=new A.Polyline({path:pts,strokeColor:s.color,strokeWeight:width,strokeOpacity:1,strokeStyle:s.dashed?'dashed':'solid',lineJoin:'round',bubble:true,zIndex:65});
+    trails.push(polyline);trailStrokes.push({polyline,width,baseWidth:s.width});
+   }
    ends.forEach((p,i)=>{if(!p)return;const label=document.createElement('span');label.className='journey-map-end';label.textContent=i?'终':'起';label.title=p.name;
     trails.push(new A.Marker({position:sdkPosition(p.location),content:label,anchor:'bottom-left',offset:new A.Pixel(8,-7),bubble:true,zIndex:98}))});
    if(trails.length)map.add(trails);
   }else{
-   trailEl.innerHTML=visible.map(l=>'<polyline points="'+path(l).map(p=>xy(p).join(',')).join(' ')+'" fill="none" stroke="'+style(l).color+'" vector-effect="non-scaling-stroke" stroke-width="'+style(l).width+'" '+(style(l).dashed?'stroke-dasharray="6 4"':'')+'/>').join('')+
+   trailEl.innerHTML=visible.map(l=>'<polyline points="'+path(l).map(p=>xy(p).join(',')).join(' ')+'" fill="none" stroke="'+style(l).color+'" vector-effect="non-scaling-stroke" style="--trail-stroke:'+style(l).width+'px" '+(style(l).dashed?'stroke-dasharray="6 4"':'')+'/>').join('')+
     ends.map((p,i)=>{if(!p)return '';const [x,y]=xy(p.location);return '<g transform="translate('+(x+9)+' '+(y-23)+')"><rect width="18" height="18" fill="var(--ui-accent)"/><text x="9" y="13" text-anchor="middle" font-size="12" fill="var(--ui-on-accent)">'+(i?'终':'起')+'</text></g>'}).join('');
+  }
+ }
+ function resizeTrail(){
+  if(!trailStrokes.length)return;
+  const zoomScale=mapOverlayScale(get().map.getZoom());
+  for(const stroke of trailStrokes){
+   const width=Math.round(stroke.baseWidth*zoomScale*10)/10;
+   if(width!==stroke.width){
+    stroke.width=width;
+    stroke.polyline.setOptions({strokeWeight:width});
+   }
   }
  }
  function fitJourney(){
@@ -93,5 +113,5 @@ export function exploreMap(get){
  }
  function clear(){trail([],[]);choicesEl.replaceChildren();current=[];mid=null;sampleLines=[];sampleBoard=null;scale=1;target=null;key=''}
  function zoom(by){scale=Math.max(1,Math.min(3,scale+by*.5));sample()}
- return {project,picked,choices,lines,center,trail,fitJourney,clear,zoom,focusStop,clearFocus,cameraState,restoreCamera};
+ return {project,picked,choices,lines,center,trail,resizeTrail,fitJourney,clear,zoom,focusStop,clearFocus,cameraState,restoreCamera};
 }

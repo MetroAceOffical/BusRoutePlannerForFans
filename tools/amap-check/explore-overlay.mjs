@@ -3,7 +3,7 @@ const finitePoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
 const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
 
 // The sample SVG and live map supply their own coordinate projection.
-export function createExploreOverlay({stage,project,decorateAction,paintGuides}) {
+export function createExploreOverlay({stage,project,decorateAction,paintGuides,hasGuides=()=>false}) {
   const doc = stage.ownerDocument, win = doc.defaultView;
   const canvas = doc.createElement('canvas');
   canvas.className = 'explore-fog';
@@ -96,7 +96,7 @@ export function createExploreOverlay({stage,project,decorateAction,paintGuides})
   }
 
   function paint() {
-    if (destroyed || (!fog && !popup)) return;
+    if (destroyed || (!fog && !popup && !hasGuides())) return;
     const bounds = stage.getBoundingClientRect();
     const protectedRects = [];
     for (const el of stage.querySelectorAll(protectedItems)) {
@@ -111,7 +111,7 @@ export function createExploreOverlay({stage,project,decorateAction,paintGuides})
   }
 
   function refresh() {
-    if (destroyed || frame !== null || (!fog && !popup)) return;
+    if (destroyed || frame !== null || (!fog && !popup && !hasGuides())) return;
     frame = win.requestAnimationFrame(()=>{frame=null; paint()});
   }
 
@@ -145,8 +145,11 @@ export function createExploreOverlay({stage,project,decorateAction,paintGuides})
     name.textContent = title;
     dismiss.className = 'explore-dismiss';
     dismiss.type = 'button';
-    dismiss.textContent = '×';
-    dismiss.setAttribute('aria-label','关闭站点操作');
+    if(decorateAction)decorateAction(dismiss,'close','关闭站点操作');
+    else{
+      dismiss.textContent = '×';
+      dismiss.setAttribute('aria-label','关闭站点操作');
+    }
     dismiss.addEventListener('click',closeBubble);
     head.append(name,dismiss);
     choices.className = 'explore-actions';

@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { visibleStops, createPlatformLookup, lineHints } from '../tools/amap-check/platforms.mjs';
+import { visibleStops, createPlatformLookup, lineHints, platformDirections } from '../tools/amap-check/platforms.mjs';
 const bounds=[116,39,117,40], loc=[116.41,39.91], opp=[116.411,39.91];
 const poi=(id,location)=>({id,name:'桥口(公交站)',location});
 const line=(id,to,location)=>({id,name:'7路',end_stop:to,via_stops:[{id:'shared',name:'桥口',location},{id:'end'+id,name:to,location:[117.1,39.9]}]});
+test('known route stops populate details and a shared station ID cannot pull in the opposite platform',()=>{
+ const a=line('a','南门',loc),b=line('b','北门',opp);
+ const terminal={...a,id:'terminates',via_stops:[...a.via_stops].reverse()};
+ const matches=platformDirections(poi('shared',loc),[a,b,terminal,a]);
+ assert.deepEqual(matches.map(l=>[l.id,l.boardIndex,l.boardable]),[['a',0,true],['terminates',1,false]]);
+ assert.equal(a.boardable,undefined);
+});
 test('two directions survive shared name and ID, using only returned coordinates at any zoom',()=>{
  const d=[line('a','南门',loc),line('b','北门',opp)];
  const features=visibleStops([poi('shared',loc)],d,bounds);

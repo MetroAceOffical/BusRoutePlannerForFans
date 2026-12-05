@@ -21,8 +21,41 @@ export async function locateDevice(A,geo,isCurrent=()=>true){
  const cv=await runQuery(cb=>A.convertFrom([longitude,latitude],'gps',cb));
  if(!isCurrent())return null;
  const location=point(cv?.locations?.[0]);if(!location)throw Error('无法将设备位置转换为地图坐标。');
+ const result=await cityAt(A,location,isCurrent);
+ return result?{...result,location,accuracy}:null;
+}
+export async function cityAt(A,location,isCurrent=()=>true){
  await timeout(new Promise(ok=>A.plugin('AMap.Geocoder',ok)),10000,'城市查询插件加载超时。');
  if(!isCurrent())return null;
- const result=await runQuery(cb=>new A.Geocoder({extensions:'base'}).getAddress(location,cb));
- return {...addressCity(result?.regeocode?.addressComponent),location,accuracy};
+ const result=await runQuery(cb=>new A.Geocoder({extensions:'base'}).getAddress([...location],cb));
+ return isCurrent()?addressCity(result?.regeocode?.addressComponent):null;
+}
+
+// Only a user drag arms the lookup. Wait for inertia to settle, then ignore
+// replies superseded by another drag, a manual action or a camera change.
+export function followDrag(map,{lookup,token,apply,failed=()=>{},delay=450}){
+ let generation=0,timer,before;
+ map.on('dragstart',()=>{
+  generation++;clearTimeout(timer);
+  before=[map.getZoom?.(),point(map.getCenter())];
+ });
+ map.on('dragend',()=>{
+  const revision=++generation,scope=token();
+  if(scope==null)return;
+  function settled(){
+   const p=point(map.getCenter());
+   clearTimeout(timer);
+   timer=setTimeout(async()=>{
+    const current=()=>revision===generation&&scope===token();
+    if(!p||!current())return;
+    const still=()=>String(point(map.getCenter()))===String(p);
+    if(!still()){settled();return}
+    try{
+     const result=await lookup(p,current);
+     if(result&&current()&&still())apply(result,before);
+    }catch{if(current()&&still())failed()}
+   },delay);
+  }
+  settled();
+ });
 }

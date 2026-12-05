@@ -1,3 +1,14 @@
+:root {
+  --map-name-edge: rgb(18 24 21 / .72);
+  --map-name-edge-width: .85px;
+  --map-name-halo: rgb(255 255 255 / .85);
+}
+:root[data-theme="dark"] {
+  --map-name-edge: rgb(0 0 0 / .94);
+  --map-name-edge-width: 1.4px;
+  --map-name-halo: transparent;
+}
+
 /* The SDK anchors each custom marker at its top-left corner. Keep the point's
    centre on that origin even when a zoom change adjusts its diameter. */
 #liveMap .atlas-pin {
@@ -29,7 +40,23 @@
   background: #a44724;
   box-shadow: 0 0 0 2px #a44724;
 }
+#liveMap .atlas-pin.one {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#liveMap .atlas-pin.one::before {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--ui-accent);
+  background: var(--maplabel);
+}
+#liveMap .atlas-pin.one.current::before { background: var(--ui-accent); }
+#liveMap .atlas-pin.one.located::before { background: #a44724; border-color: white; }
 #liveMap .atlas-pin .map-label {
+  position: absolute;
   top: 50%;
   left: 50%;
   width: max-content;
@@ -40,13 +67,48 @@
   background: transparent;
   box-shadow: none;
   white-space: nowrap;
+  color: var(--ui-text);
+  text-align: var(--label-align, start);
   transform: translate(var(--label-x, 0px), var(--label-y, 0px));
-  text-shadow: -1px 0 var(--maplabel), 1px 0 var(--maplabel),
-    0 -1px var(--maplabel), 0 1px var(--maplabel);
+  text-shadow: 0 0 2px var(--map-name-halo);
+  -webkit-text-stroke: calc(var(--map-name-edge-width) * var(--map-overlay-scale, 1)) var(--map-name-edge);
+  paint-order: stroke fill;
 }
-#liveMap .atlas-badge {
-  width: max-content;
+.map-label-main { display: flex; align-items: center; justify-content: var(--label-align, start); }
+.map-label-sub {
+  display: block;
+  font-size: calc(11px * var(--map-overlay-scale, 1));
+  line-height: calc(15px * var(--map-overlay-scale, 1));
+  font-weight: 400;
+  -webkit-text-stroke-width: calc(var(--map-name-edge-width) * var(--map-overlay-scale, 1) * .72);
+}
+
+.metro-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 3px;
+  vertical-align: middle;
+  writing-mode: horizontal-tb;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--ui-surface);
+  font: 750 12px/1 system-ui, sans-serif;
+  font-size: var(--metro-number-size, 12px);
+  letter-spacing: 0;
+  text-shadow: none;
   white-space: nowrap;
-  transform: translate(var(--label-x, 0px), var(--label-y, 0px));
 }
-#liveMap.atlas-zooming :is(.map-label, .atlas-badge) { visibility: hidden; }
+.seqJump .metro-badge { display: grid; margin: 4px auto 0; }
+.legend .metro-badge { width: 18px; height: 18px; margin: 0; }
+.panelbody h2 .metro-badge { margin-inline-end: 7px; }
+.rnum .metro-badge { width: 17px; height: 17px; margin-inline-end: 4px; }
+.map-label .metro-badge {
+  width: calc(22px * var(--map-overlay-scale, 1));
+  height: calc(22px * var(--map-overlay-scale, 1));
+  margin: 0 0 0 calc(2px * var(--map-overlay-scale, 1));
+  font-size: calc(var(--metro-number-size, 12px) * var(--map-overlay-scale, 1));
+  -webkit-text-stroke: 0;
+}
+.leg-timeline .metro-badge { margin: 0 0 0 2px; }

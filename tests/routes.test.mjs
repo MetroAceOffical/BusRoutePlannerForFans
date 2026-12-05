@@ -120,10 +120,11 @@ test('the default map keeps a visible name for the selected stop at a three-line
   t.after(()=>{delete globalThis.document});
   const {station,lines}=sampleStation('s');
   sampleScene(station,groupRoutes(lines).map(g=>g.directions[0]),'');
-  assert.match(nodes['#pins'].innerHTML, /滨河广场 · 当前站<\/text>/);
+  assert.match(nodes['#pins'].innerHTML, /fill:var\(--r16\)[^>]+>滨河广场<\/text>/);
   sampleScene(station,groupRoutes(lines).map(g=>g.directions[0]),'16',{id:'l'});
-  assert.match(nodes['#pins'].innerHTML, /市图书馆 · 已定位<\/text>/);
-  assert.match(nodes['#pins'].innerHTML, /滨河广场 · 当前站<\/text>/);
+  assert.match(nodes['#pins'].innerHTML, />市图书馆<\/text>/);
+  assert.match(nodes['#pins'].innerHTML, />滨河广场<\/text>/);
+  assert.doesNotMatch(nodes['#pins'].innerHTML, / · (当前站|已定位)<\/text>/);
 });
 test('corroborated reversed service can pair a parent operator with its regional branch',()=>{
  const make=(id,names,company)=>({id,name:'夜3路',company,start_stop:names[0],end_stop:names.at(-1),via_stops:names.map(name=>({name}))});

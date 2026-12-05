@@ -4,7 +4,10 @@ import {liveScene} from '../tools/amap-check/scene.mjs';
 
 function world(t,options={}){
  const frames=[],events={},state={layers:[],zoom:14,fitted:[],camera:null,dx:0,projections:0};
- const element=()=>({style:{setProperty(k,v){this[k]=v}},children:[],append(el){this.children.push(el)},
+ const element=()=>({innerHTML:'',
+  get textContent(){return this.innerHTML.replace(/<[^>]+>/g,'')},
+  set textContent(text){this.innerHTML=text},
+  style:{setProperty(k,v){this[k]=v}},children:[],append(el){this.children.push(el)},
   setAttribute(name,value){this[name]=value},addEventListener(name,fn){this['on'+name]=fn}});
  const container={...element(),clientWidth:800,clientHeight:500};
  globalThis.document={documentElement:{dataset:{theme:'light'}},createElement:element};
@@ -35,7 +38,8 @@ test('full map renders both directions, prioritizes selected labels and fits the
  assert.equal(elements('atlas-pin').length,3);b.events.click();assert.deepEqual(picked,['回']);
  scene.highlight('去');scene.fit('去');flush();
  assert.equal(a.opts.strokeWeight,7);assert.ok(b.opts.strokeOpacity<.3);assert.deepEqual(state.fitted,[a]);
- assert.deepEqual(elements('atlas-badge').filter(el=>!el.hidden).map(el=>el.textContent),['一路']);
+ assert.equal(elements('atlas-badge').length,0);
+ a.events.click();assert.deepEqual(picked,['回','去']);
  scene.choices([],()=>{});assert.equal(state.layers.length,0);
 });
 
@@ -103,16 +107,69 @@ test('a foreground platform keeps its own known direction at street zoom without
 
 test('ambient labels avoid numbered choices and defer to nearby route text',t=>{
  const {scene,flush,state,container,elements}=world(t);
- state.zoom=16;container.clientWidth=165;container.clientHeight=40;
+ state.zoom=16;container.clientWidth=82;container.clientHeight=40;
  const s={id:'ambient',name:'公园',location:[6,20]};
  scene.setAmbient([s]);flush();const label=elements('ambient')[0].children[0];
  assert.equal(label.hidden,false);
  scene.choices([{item:{id:'result',name:'终点',location:[32,20]}}],()=>{});flush();
  assert.equal(label.hidden,true);
- scene.detail({id:'stop',name:'终点',location:[157,20]},[],'');flush();
+ scene.detail({id:'stop',name:'终点',location:[74,20]},[],'');flush();
  const routeLabel=elements('current')[0].children[0];
  assert.equal(routeLabel.hidden,false);assert.equal(label.hidden,true);
+ assert.equal(routeLabel.style['--label-align'],'end');
  scene.clear();flush();assert.equal(label.hidden,false);
+});
+
+test('two-line station names reserve both lines and use the selected route color',t=>{
+ const {scene,flush,state,container,events,elements,paths}=world(t);
+ const s={id:'stop',name:'新华公寓场站（福英路）',location:[100,15]};
+ container.clientHeight=30;state.zoom=16;
+ scene.detail(s,[{...lines[0],via_stops:[s]}],'去');flush();
+ const label=elements('current')[0].children[0];
+ assert.equal(label.hidden,true,'a viewport shorter than both lines must not clip the subtitle');
+ container.clientHeight=100;events.resize();flush();
+ assert.equal(label.hidden,false);
+ assert.equal(label.style.color,paths()[0].opts.strokeColor);
+ assert.match(label.innerHTML,/class="map-label-main">新华公寓场站<\/span><span class="map-label-sub">福英路<\/span>/);
+ assert.equal(elements('current')[0].title,s.name);
+});
+
+test('zoom updates label, transfer badge and route sizes without rebuilding any overlays',t=>{
+ const transfers=()=>[{number:'5',color:'#FCD600',title:'换乘 地铁5号线'}];
+ const {scene,flush,state,container,events,elements,paths}=world(t,{transfers});
+ scene.detail(stops[1],lines,'去');flush();
+ const label=elements('current')[0].children[0],path=paths()[0];
+ const sizes=()=>[
+  Number(label.style.font.match(/ ([\d.]+)px/)[1]),
+  Number(container.style['--map-overlay-scale']),
+  path.opts.strokeWeight
+ ];
+ assert.match(label.innerHTML,/class="metro-badge"/);
+ const original=sizes();
+ state.zoom=18;events.zoomchange();flush();
+ assert.ok(sizes().every((size,i)=>size>original[i]));
+ assert.equal(paths()[0],path);assert.equal(elements('current')[0].children[0],label);
+ state.zoom=11;events.zoomend();flush();
+ assert.ok(sizes().every((size,i)=>size<original[i]));
+});
+
+test('rail lines and their selected stop use the provider line color',t=>{
+ const {scene,flush,paths,elements}=world(t);
+ const rail={...lines[0],name:'地铁1号线',type:'地铁',uicolor:'01A2E2'};
+ scene.detail(stops[1],[rail],rail.id);flush();
+ assert.equal(paths()[0].opts.strokeColor,'#01A2E2');
+ assert.equal(elements('atlas-badge').length,0);
+ assert.equal(elements('current')[0].children[0].style.color,'#01A2E2');
+});
+
+test('transfer stops and line termini have larger and bolder labels than ordinary stops',t=>{
+ const transfer={id:'x',name:'换乘站',location:[315,240]};
+ const {scene,flush,elements}=world(t,{transfers:s=>s===transfer?[{number:'5',color:'#FCD600',title:'地铁5号线'}]:[]});
+ scene.detail(null,[{...lines[0],via_stops:[...stops.slice(0,2),transfer,stops[2]]}],'去');flush();
+ const font=name=>elements('atlas-pin').find(el=>el.title.startsWith(name)).children[0].style.font;
+ assert.match(font('西站'),/^700 18px\//);
+ assert.match(font('换乘站'),/^700 18px\//);
+ assert.match(font('中站'),/^500 15px\//);
 });
 
 test('station location raises zoom and marks one stop without rebuilding any displayed route',t=>{

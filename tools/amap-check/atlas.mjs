@@ -12,12 +12,14 @@ import {liveScene,routeColor} from './scene.mjs';
 
 import {groupRoutes,groupLineHits,relatedDirection} from './routes.mjs';
 import {chooseDirection,createTrail} from './navigation.mjs';
-import {renderPanel,fitSequence as fitGrid} from './detail.mjs';
+import {renderPanel,fitSequence as fitGrid,toggleSequence} from './detail.mjs';
 import {initFullscreen} from './fullscreen.mjs';
 import {initSplitLayout} from './split-layout.mjs';
 import {initCities} from './city-picker.mjs';
-import {locateDevice} from './my-location.mjs';
-import {attachStopLayer} from './stop-layer.mjs';
+import {locateDevice,cityAt,followDrag} from './my-location.mjs';
+import {metroCatalog} from './metro-transfers.mjs';
+import {attachStopLayer,busPoi} from './stop-layer.mjs';
+import {lineHints,platformDirections} from './platforms.mjs';
 import {credentialStore,credentialOrigin,storageKey,validPair} from './credentials.mjs';
 
 const $=id=>document.getElementById(id),panel=$('panel'),dialog=$('access'),root=document.documentElement;
@@ -58,9 +60,12 @@ const groups=()=>groupRoutes(lines),activeLine=()=>lines.find(l=>l.id===focus);
 function fitSequence(){fitGrid(panel)}
 new ResizeObserver(fitSequence).observe(panel);
 function canLocate(s){return map?!!point(s?.location):!!P[s?.id]}
+let metro;
+const transfers=(s,l)=>metro?.match(s,l)||(s?.metro?[{number:'2',color:'#C5003E',title:s.metro}]:[]);
 function renderDetail(){
+ metro?.ensure(lines);
  mode(station?'站台详情':'线路详情');
- renderPanel(panel,{gs:groups(),station,lines,focus,live:!!map,city:liveCity(),located,locatedIndex,directionStatus,canLocate,color:(i,l)=>map?routeColor(i):'var(--r'+l.id+')'});
+ renderPanel(panel,{transfers,gs:groups(),station,lines,focus,live:!!map,city:liveCity(),located,locatedIndex,directionStatus,canLocate,color:(i,l)=>map?routeColor(i,l):'var(--r'+l.id+')'});
 }
 function drawRoutes(){
  const displayed=groups().map((g,i)=>({...chooseDirection(g,focus),colorIndex:i}));
@@ -85,7 +90,7 @@ function highlight(id,switching=false){
  if(!switching)checkpoint();focus=!switching&&focus===id?'':id;directionRequest++;directionStatus='';located=null;locatedIndex=-1;manualMove=true;
  renderDetail();drawRoutes();if(map)scene.fit(focus);else{sampleZoom=1;sampleTarget=station.id;sampleView()}
  if(focus)ensureDirections(l);
- note(focus?'已突出 '+lineNumber(l.name)+'。可切换行车方向，或点站名定位。':'已显示本站全部线路。');
+ note(focus?lineNumber(l.name)+'。可切换行车方向，或点站名定位。':'已显示本站全部线路。');
 }
 async function ensureDirections(base){
  const g=groups().find(g=>g.directions.some(d=>d.id===base.id));if(!map||!g||g.directions.length>1)return;
@@ -122,9 +127,9 @@ function updateRadius(){
  const value=areaMode==='place'?placeRadius:pickRadius;$('radius').value=value;document.querySelectorAll('[data-r]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.r===value)));
 }
 function syncNav(){if(explorer.active){$('navBack').disabled=false;$('navBack').setAttribute('aria-disabled','false');return}$('navBack').disabled=!trail.length;$('navBack').setAttribute('aria-disabled',String(!trail.length));$('navReset').disabled=false;$('navReset').setAttribute('aria-disabled','false')}
-function checkpoint(){
- trail.push({screen,station,lines:[...lines],focus,located,locatedIndex,results,picking,center,pickRadius,placeRadius,areaMode,areaName,pickBase,
-  viewQuery,viewKind,lastQuery,sampleZoom,sampleTarget,scroll:panel.scrollTop,note:lastNote,camera:map?[map.getZoom(),point(map.getCenter())]:null});
+function checkpoint(camera){
+ trail.push({cityName:city(),screen,station,lines:[...lines],focus,located,locatedIndex,results,picking,center,pickRadius,placeRadius,areaMode,areaName,pickBase,
+  viewQuery,viewKind,lastQuery,sampleZoom,sampleTarget,scroll:panel.scrollTop,note:lastNote,camera:camera||(map?[map.getZoom(),point(map.getCenter())]:null)});
  syncNav();
 }
 function restore(s){
@@ -139,7 +144,10 @@ function restore(s){
  if(map&&s.camera?.[1])map.setZoomAndCenter(s.camera[0],s.camera[1],true);
  panel.scrollTop=s.scroll;note(s.note);syncNav();
 }
-function back(){overlay.closeBubble();if(explorer.active){explorer.back();return}const s=trail.pop();if(s)restore(s)}
+function back(){overlay.closeBubble();if(explorer.active){explorer.back();return}const s=trail.pop();if(s){
+ if(map&&s.cityName!==city()){cityPicker.set('',s.cityName);$('mapTitle').textContent=city()+' · 漫游地图';stopLayer.clear();stopLayer.refresh()}
+ restore(s)
+}}
 function reset(){
  overlay.closeBubble();if(explorer.active)explorer.exit();
  removeDevicePin();
@@ -204,6 +212,16 @@ function changeCity(position=null){
  if(position){$('q').value='';map.setZoomAndCenter(16,position,true);stopLayer?.refresh()}
  else{map.setCity(city());if(repeat&&!reopen)search()}if(reopen)explorer.open()
 }
+function browseCity({province,city:name},before){
+ if(name.replace(/市$/,'')===city().replace(/市$/,''))return;
+ const wasPicking=picking;
+ checkpoint(before);cancel();pending=null;overlay.closeBubble();stopLayer.clear();
+ cityPicker.set(province,name);$('mapTitle').textContent=city()+' · 漫游地图';
+ if($('q').value.trim()===lastQuery)$('q').value='';
+ viewQuery=lastQuery='';cleanArea();idle();
+ if(wasPicking)togglePick();
+ stopLayer.refresh();note('地图中心已进入'+city()+'，搜索范围已更新。');
+}
 async function locateMe(){
  if(!canSearch(locateMe))return;
  const request=++locationRequest,active=()=>request===locationRequest;
@@ -234,6 +252,8 @@ $('pick').onclick=togglePick;
 function radius(v){if(!Number.isInteger(v)||v<1||v>50000)return;if(areaMode==='place')placeRadius=v;else pickRadius=v;updateRadius();if(center)near(center,areaMode,areaName)}
 $('radiusForm').onsubmit=e=>{e.preventDefault();radius(+$('radius').value)};document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>radius(+b.dataset.r));
 async function resolveStop(s){
+ const known=platformDirections(s,[...lines,...stopLayer.known(city())]);
+ if(known.length){selectPhysical(s,known);return}
  const ticket=cancel();cleanArea();scene.clear();loading(s.name,'正在核对具体站台与行车方向…');
  try{const rows=await getPages('station',cleanStation(s.name),ticket);if(ticket!==serial)return;
   const pos=positionKey(s.location);
@@ -252,10 +272,11 @@ function openAmbient(s,_pickMode=false,save=true){
  if(s.feature==='platform'){selectPhysical(s);return}
  resolveStop(s);
 }
-async function selectPhysical(s){
- const t=detailStart(),c=city(),known=stopLayer.known(c);
+async function selectPhysical(s,confirmed){
+ const c=city(),known=confirmed||platformDirections(s,stopLayer.known(c)),t=detailStart();
+ if(confirmed)manualMove=true;
  station={...s,physical:true,side:coordinate(s.location)+(s.directionLabel?' · '+s.directionLabel:'')};
- lines=stationLines(s).map(row=>{const l=known.find(l=>l.id===row.id);return l?{...l,ready:true,boardable:true}:cached(row)});
+ lines=[...known,...stationLines(s).filter(row=>!known.some(l=>l.id===row.id)).map(cached)];
  renderDetail();drawRoutes();note('已选中 '+s.name+' 的具体站位，正在核对经停方向…');
  let incomplete=false;
  try{
@@ -266,14 +287,32 @@ async function selectPhysical(s){
    if(t!==serial)return;const l=cached(row);
    if(!l.ready){await loadLine(l,t);if(t!==serial)return;if(!l.error)await new Promise(r=>setTimeout(r,420));if(t!==serial)return}
    if(l.error){incomplete=true;if(/LIMIT|FREQUENT|PRIVILEGES|INVALID_USER/.test(l.error))break;continue}
-   if(l.via_stops?.some(p=>cleanStation(p.name)===cleanStation(s.name)&&positionKey(p.location)===positionKey(s.location))){
-    const existing=lines.find(d=>d.id===l.id);if(existing)existing.boardable=true;else lines.push({...l,boardable:true});
-    redraw(t);
+   const [match]=platformDirections(s,[l]);
+   if(match){lines.push(match);redraw(t)}
+  }
+  if(!nearby.some(row=>stationLines(row).length)&&known.length){
+   // The station index may omit a platform present in route data. Only use
+   // nearby POIs to discover line names, then verify the exact stop again.
+   stopLayer.manual();
+   const place=new A.PlaceSearch({city:c,citylimit:true,type:'150700',pageSize:25});
+   const result=await runQuery(cb=>place.searchNearBy('',point(s.location),150,cb));
+   if(t!==serial)return;
+   const hints=new Set((result?.poiList?.pois||[]).filter(p=>busPoi(p)&&
+    (positionKey(p.location)===positionKey(s.location)||cleanStation(p.name)===cleanStation(s.name))).flatMap(lineHints));
+   for(const name of [...hints].slice(0,4)){
+    stopLayer.manual();
+    const service=new A.LineSearch({city:c,citylimit:true,pageSize:25,extensions:'all'});
+    const result=await runQuery(cb=>service.search(name,cb));
+    if(t!==serial)return;
+    const matches=platformDirections(s,(result?.lineInfo||[]).filter(l=>lineNumber(l.name)===name));
+    for(const line of matches)if(!lines.some(l=>l.id===line.id)){remember(line);lines.push(line)}
    }
+   incomplete=true;
   }
  }catch{incomplete=true}
- if(t!==serial)return;redraw(t,true);stopLayer.observe(c,lines.filter(l=>l.ready));
- if(!focus&&!located)note('按实际站位核对了 '+lines.filter(l=>l.boardable!==false).length+' 个线路方向。'+(incomplete?'部分数据暂未载入。':''));
+ if(t!==serial)return;
+ station.incomplete=incomplete;redraw(t,true);stopLayer.observe(c,lines.filter(l=>l.ready));
+ if(!focus&&!located)note('按实际站位核对了 '+lines.filter(l=>l.ready).length+' 个线路方向。'+(incomplete?'站台索引不完整。':''));
 }
 const cache=new Map();
 function remember(line){cache.set(city()+'/'+line.id,line);if(cache.size>100)cache.delete(cache.keys().next().value)}
@@ -323,7 +362,7 @@ panel.onclick=e=>{
  switch(b.dataset.action){
  case 'direction':changeDirection();break;
  case 'allPositions':if(station){checkpoint();resolveStop({name:station.name})}break;
- case 'stationHere':if(located){const s=located;checkpoint();if(map)resolveStop(s);else sample(s.id)}break;
+ case 'sequenceLayout':toggleSequence(panel);break;
  case 'access':openAccess();break;
  case 'mapcenter':checkpoint();near(map.getCenter());break;
  }
@@ -361,10 +400,20 @@ function startMap(pair,remember,automatic){
  A=window.AMap;if(!A?.Map||!A.StationSearch||!A.LineSearch||!A.PlaceSearch)throw new Error();
  $('mapwrap').hidden=true;$('liveMap').hidden=false;
  map=new A.Map('liveMap',{zoom:12,center:[116.43,39.94],resizeEnable:true,isHotspot:true,mapStyle:root.dataset.theme==='dark'?'amap://styles/dark':'amap://styles/normal'});
- scene=liveScene(A,map,{onRoute:highlight,onStop:clickMapStop,onAmbient:openAmbient});
+ metro=metroCatalog(A,city,failed=>{
+  scene.refreshTransfers();
+  if(explorer.active)explorer.refreshTransfers();else if(screen==='detail')renderDetail();
+  if(failed&&(explorer.active||screen==='detail'))note('地铁换乘信息未加载完整，可稍后重新打开线路。',true);
+ });
+ scene=liveScene(A,map,{transfers,onRoute:highlight,onStop:clickMapStop,onAmbient:openAmbient});
  stopLayer=attachStopLayer(A,map,scene,{city,status:(message,error)=>{$('stopMessage').textContent=message;$('stopRetry').hidden=!error}});
- $('stopStatus').hidden=false;
+ ambientToggle.hidden=$('stopStatus').hidden=false;
+ if(ambientToggle.getAttribute('aria-pressed')==='false')stopLayer.setEnabled(false);
+ followDrag(map,{lookup:(p,current)=>cityAt(A,p,current),apply:browseCity,
+  token:()=>explorer.active||$('cityPicker').open||$('myLocation').disabled?null:serial+'/'+locationRequest,
+  failed:()=>note('暂时无法识别地图中心的城市，仍在'+city()+'搜索。',true)});
  map.on('zoomend',()=>$('liveMap').classList.toggle('nearzoom',map.getZoom()>=15));
+ for(const event of ['zoomchange','zoomend'])map.on(event,expMap.resizeTrail);
  map.on('dragstart',()=>{manualMove=true;cancelLocation()});$('liveMap').addEventListener('wheel',()=>{manualMove=true;cancelLocation()},{passive:true});
  for(const event of ['mapmove','zoomchange','moveend','resize'])map.on(event,()=>overlay.refresh());
  map.on('click',ev=>{if(explorer.active){if(explorer.picking)explorer.mapPick({name:'地图选点',location:point(ev.lnglat)});return}overlay.closeBubble();if(picking){checkpoint();near(ev.lnglat)}});
@@ -388,7 +437,7 @@ function connectWith(pair,remember,automatic){
  window._AMapSecurityConfig={securityJsCode:code};let ended=false;
  const script=document.createElement('script');
  const done=()=>{ended=true;clearTimeout(timer);delete window.metroAceMapReady;script.remove()};
- const stop=()=>{if(ended)return;done();busy=false;stopLayer?.destroy();stopLayer=null;$('stopStatus').hidden=true;map?.destroy?.();map=null;scene=null;delete window._AMapSecurityConfig;$('liveMap').hidden=true;$('mapwrap').hidden=false;$('load').disabled=false;
+ const stop=()=>{if(ended)return;done();busy=false;stopLayer?.destroy();stopLayer=null;ambientToggle.hidden=$('stopStatus').hidden=true;map?.destroy?.();map=null;scene=null;delete window._AMapSecurityConfig;$('liveMap').hidden=true;$('mapwrap').hidden=false;$('load').disabled=false;
   $('accessStatus').textContent='未能加载高德。请检查网络、Key 平台及域名白名单后重试。';$('settings').textContent='连接高德';accessActions();note(automatic?'自动连接未完成。打开“连接高德”可重试或忘记保存的凭据。':'高德连接未完成。可在“连接高德”中重试。',true)};
  const timer=setTimeout(stop,24000);
  window.metroAceMapReady=()=>{if(ended)return;try{startMap(pair,remember,automatic);done()}catch{stop()}};
@@ -396,7 +445,7 @@ function connectWith(pair,remember,automatic){
 };
 
 const expMap=exploreMap(()=>({A,map,scene})),guides=createTrailLabels($('mapStage'),expMap.project),
- overlay=createExploreOverlay({stage:$('mapStage'),project:expMap.project,decorateAction,paintGuides:guides.paint});
+ overlay=createExploreOverlay({stage:$('mapStage'),project:expMap.project,decorateAction,paintGuides:guides.paint,hasGuides:()=>guides.active});
 let returnView=null;
 function browseSnapshot(){
  if(screen==='loading')return null;
@@ -404,21 +453,21 @@ function browseSnapshot(){
 }
 function explorationChrome(on){
  if(!on)$('journeyHistoryToggle').setAttribute('aria-pressed','false');
- const btn=$('exploreToggle');btn.setAttribute('aria-pressed',String(on));btn.querySelector('span').textContent=on?'退出探索':'探索路径';
+ const btn=$('exploreToggle');btn.setAttribute('aria-pressed',String(on));btn.title=btn.querySelector('span').textContent=on?'退出探索':'探索路径';
  $('mapPage').classList.toggle('is-exploring',on);$('panel').hidden=on;$('explorePanel').hidden=!on;
  $('panelIndex').textContent=on?'JOURNEY LOG':'STATION INDEX';$('myLocation').hidden=on;
- $('stopStatus').hidden=on||!map;
+ ambientToggle.hidden=$('stopStatus').hidden=on||!map;
  if(on&&$('detailPanel').hidden)$('detailToggle').click();
  stopLayer?.setPaused(on||document.hidden||$('mapPage').hidden);if(on)mode('探索路径');
 }
 const services=()=>map?createExploreServices(A,{city:city()}):createDemoServices();
 const explorer=createExplorer({
- host:$('explorePanel'),overlay,note,syncNav,
+ host:$('explorePanel'),overlay,note,syncNav,transfers,
  focusStop:p=>{expMap.focusStop(p);overlay.paint()},clearFocus:expMap.clearFocus,
  cameraState:expMap.cameraState,restoreCamera:c=>{expMap.restoreCamera(c);overlay.paint()},
  historyChrome:open=>{$('journeyHistoryToggle').setAttribute('aria-pressed',String(open));mode(open?'历史记录':'探索路径')},
- historyFocus:()=>$('journeyHistoryToggle').focus({preventScroll:true}),fitJourney:()=>{const fit=expMap.fitJourney();if(fit)overlay.paint();return fit},demo:()=>!map,city,example:demoStop,color:i=>routeColor(i),services,
- pickStyle:on=>$('mapPage').classList.toggle('exp-pick',on),choices:expMap.choices,lines:expMap.lines,trail:(legs,ends)=>{expMap.trail(legs,ends);if(guides.set(legs))overlay.paint();else overlay.refresh()},center:p=>{expMap.center(p);overlay.refresh()},
+ historyFocus:()=>$('journeyHistoryToggle').focus({preventScroll:true}),fitJourney:()=>{const fit=expMap.fitJourney();if(fit)overlay.paint();return fit},demo:()=>!map,city,example:demoStop,color:routeColor,services,
+ pickStyle:on=>$('mapPage').classList.toggle('exp-pick',on),choices:expMap.choices,lines:(stop,ls,...rest)=>{metro?.ensure(ls);expMap.lines(stop,ls,...rest)},trail:(legs,ends)=>{if(legs?.some(l=>l.type==='ride'))metro?.ensure();expMap.trail(legs,ends);if(guides.set(legs))overlay.paint();else overlay.refresh()},center:p=>{expMap.center(p);overlay.refresh()},
  enter(){overlay.closeBubble();returnView=browseSnapshot();cancel();cleanArea();explorationChrome(true);expMap.choices([],()=>{});return services()},
  leave(){$('mapPage').classList.remove('exp-pick');explorationChrome(false);guides.set([]);expMap.clearFocus();expMap.clear();scene?.clear();if(returnView)restore(returnView);else if(map)idle();else sample();returnView=null;syncNav()},
  access:openAccess,
@@ -441,6 +490,16 @@ drawSampleRoads();sample();syncNav();
 initFullscreen(()=>{map?.resize?.();fitSequence();if(explorer.active)explorer.resize();else if(!map&&station)drawRoutes();overlay.refresh();stopLayer?.refresh()});
 initSplitLayout(document,()=>{map?.resize?.();fitSequence();explorer.resize()});
 $('stopRetry').onclick=()=>stopLayer?.retry();
+const ambientToggle=$('ambientToggle');
+decorateAction(ambientToggle,'bus','显示公交站点',true);
+ambientToggle.title='隐藏公交站点';
+ambientToggle.onclick=()=>{
+ if(!stopLayer)return;
+ const enabled=ambientToggle.getAttribute('aria-pressed')==='false';
+ stopLayer.setEnabled(enabled);
+ ambientToggle.setAttribute('aria-pressed',String(enabled));
+ ambientToggle.title=enabled?'隐藏公交站点':'显示公交站点';
+};
 document.addEventListener('visibilitychange',()=>stopLayer?.setPaused(document.hidden||$('mapPage').hidden||explorer.active));
 decorateMapControls(document);
 if(allowCredentials){const saved=vault.read();remembered=!!saved;accessActions();if(saved)connectWith(saved,true,true)}
