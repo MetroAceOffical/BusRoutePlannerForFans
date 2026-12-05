@@ -8,11 +8,6 @@ const roles=['origin','destination'];
 const text=(s,n=100)=>typeof s==='string'?s.trim().slice(0,n):'';
 const validId=s=>typeof s==='string'&&/^[\w-]{1,80}$/.test(s);
 const empty=()=>({origin:[],destination:[],journeys:[]});
-export function archivedArrivalDistance(record){
- if(!record||record.complete||!record.legs.length)return null;
- const d=distanceM(record.legs.at(-1).to.location,record.destination.location);
- return Number.isFinite(d)&&d<=record.radius?d:null;
-}
 function keyFor(scope){
  if(scope?.demo===true)return prefix+'demo';
  const city=scope?.city;
@@ -30,7 +25,10 @@ function labelled(p,scope){
 }
 function legPlace(p,scope){
  const out=labelled(p,scope);
- if(out&&isPoint(p.location))out.location=[...p.location];
+ if(out){
+  if(isPoint(p.location))out.location=[...p.location];
+  const cityName=text(p.cityName,64);if(cityName)out.cityName=cityName;
+ }
  return out;
 }
 function endpoint(p,scope){
@@ -114,9 +112,9 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
   const key=keyFor(scope);
   if(!key)return false;
   try{
-   const store=getStorage(),data=read(store.getItem(key),scope);
+   const store=getStorage(),before=store.getItem(key),data=read(before,scope);
    if(change(data)===false)return false;
-   const serialized=serialize(data);if(!serialized)return false;
+   const serialized=serialize(data);if(!serialized||store.getItem(key)!==before)return false;
    store.setItem(key,serialized);return true;
   }catch{return false}
  }
@@ -208,18 +206,14 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
     return changed;
    });
   },
-  toggleArchivedArrival(scope,expected,finish){
-   if(!validId(expected?.id))return false;
+  removeJourney(scope,expected){
+   const base=snapshot(expected?.id,expected?.time,expected,scope);
+   if(!base)return false;
    return update(scope,data=>{
-    const r=data.journeys.find(it=>it.id===expected.id);
-    if(!r||r.time!==expected.time||r.legs.length!==expected.legs.length||r.complete!==expected.complete||r.radius!==expected.radius)return false;
-    if(finish){
-     const d=archivedArrivalDistance(r);if(d===null||r.legs.length>=maxLegs)return false;
-     r.legs.push({type:'walk',distance:d,distanceBasis:'straight',from:r.legs.at(-1).to,to:r.destination,confirmedFromHistory:true});
-    }else{
-     if(!r.complete||!r.legs.at(-1)?.confirmedFromHistory)return false;r.legs.pop();
-    }
-    r.complete=finish;return true;
+    const index=data.journeys.findIndex(r=>r.id===base.id);
+    const record=data.journeys[index];
+    if(!record||record.time!==base.time||!sameJourney(record,base))return false;
+    data.journeys.splice(index,1);
    });
   },
   clear(scope){

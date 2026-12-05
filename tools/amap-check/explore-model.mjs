@@ -13,7 +13,7 @@ export function distanceM(a,b){
 function place(input){
  if(!valid(input?.location)||!input.name)throw new Error('地点缺少名称或有效坐标。');
  const out={name:input.name,location:freeze(input.location.slice(0,2))};
- for(const k of ['id','demo','mode','address','side'])if(input[k]!=null)out[k]=input[k];
+ for(const k of ['id','demo','mode','address','side','cityName'])if(input[k]!=null)out[k]=input[k];
  return freeze(out);
 }
 function pathCopy(points){

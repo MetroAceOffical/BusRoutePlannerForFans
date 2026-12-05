@@ -4,6 +4,19 @@ import {runQuery} from './query.mjs';
 
 const rail=l=>l?.mode==='metro'||/地铁|轻轨|轨道交通|磁浮|metro|subway/i.test(l?.type||l?.name||'');
 const clean=name=>String(name||'').replace(/[(（](?:地铁|公交车?)站[)）]|\s+/g,'');
+const interchangeRadius=350;
+export function metroStopIndex(stop,line){
+ const pos=point(stop?.location),name=clean(stop?.name);
+ if(!pos||!name)return -1;
+ let index=-1,best=Infinity;
+ for(const [i,s] of (line.via_stops||[]).entries()){
+  if(clean(s.name)!==name)continue;
+  const p=point(s.location);if(!p)continue;
+  const distance=distanceM(pos,p);
+  if(distance<=interchangeRadius&&distance<best){index=i;best=distance}
+ }
+ return index;
+}
 function lineKey(name){
  const n=lineNumber(name).replace(/\s|^(?:地铁|轨道交通|轻轨)/g,'');
  return n.match(/^([a-z]*\d+[a-z]?)号线/i)?.[1]?.toUpperCase()||n;
@@ -62,7 +75,7 @@ export function metroIndex(){
    for(const {pos:p,name,number,station,lineId,index} of grid.get(i+','+j)?.values()||[]){
     if(number===own||sameStation&&station!==clean(s.name))continue;
     const distance=distanceM(pos,p);
-    if(distance>(sameStation?350:200)||distance>=matches.get(number)?.distance)continue;
+    if(distance>(sameStation?interchangeRadius:200)||distance>=matches.get(number)?.distance)continue;
     const title=(sameStation?'换乘 ':'附近 ')+name+' · '+station+(sameStation?'':' · 直线约 '+Math.round(distance)+' 米');
     matches.set(number,{number,color:colors.get(number),title,distance,lineId,index});
    }
@@ -80,10 +93,7 @@ export function metroIndex(){
   return [...stops.values()].map(({lines,...stop})=>({...stop,directionLabel:[...lines].join(' / ')}));
  }
  function linesAt(stop){
-  const pos=point(stop.location),name=clean(stop.name);if(!pos||!name)return [];
-  return [...routes.values()].filter(line=>line.via_stops.some(s=>{
-   const p=point(s.location);return p&&clean(s.name)===name&&distanceM(pos,p)<=350;
-  }));
+  return [...routes.values()].filter(line=>metroStopIndex(stop,line)>=0);
  }
  function target(lineId,index){
   const line=routes.get(lineId);

@@ -24,11 +24,18 @@ for name in [
  'viewport-stops.js','workspace.css',
 ]:
  VERSIONS[name]='mapedit2'
-RELEASE='mapedit3'
 for name in [
  'atlas.js','detail.js','explore-guides.js','explore-history-view.js','explore-icons.js',
  'explore-map.js','explore-services.js','explore.js','interaction.css','map-markers.css',
  'metro-transfers.js','scene.js','stop-layer.js','workspace.css',
+]:
+ VERSIONS[name]='mapedit3'
+RELEASE='mapedit4'
+for name in [
+ 'atlas.js','detail.js','explore-demo.js','explore-geometry.js','explore-guides.js',
+ 'explore-history-stops.js','explore-history-view.js','explore-history.js','explore-icons.js',
+ 'explore-map.js','explore-model.js','explore-replay.js','explore-resume.js','explore-services.js',
+ 'explore-stop.js','explore.js','metro-transfers.js','my-location.js','scene.js','stop-layer.js',
 ]:
  VERSIONS[name]=RELEASE
 def versioned(source):

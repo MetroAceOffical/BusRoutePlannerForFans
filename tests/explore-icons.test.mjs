@@ -60,7 +60,8 @@ test('rides without a verified sequence keep known endpoints and never imply the
 });
 
 test('familiar icon controls keep native button behavior and the action name for speech and tooltips',()=>{
- for(const [key,label] of [['device','我的位置'],['hist-close','关闭历史记录'],['undo','撤回上一段']]){
+ for(const [key,label] of [['device','我的位置'],['hist-close','关闭历史记录'],['undo','撤回上一段'],
+  ['hist-use','用这组起终点重新探索'],['hist-delete','删除本条记录']]){
   const markup=ui.actionButton(key,label,'btn',true);
   assert.ok(markup.includes('data-x="'+key+'"'));
   assert.match(markup,/<button\b[^>]*\btype="button"/);
@@ -73,7 +74,7 @@ test('familiar icon controls keep native button behavior and the action name for
 
 test('primary, scoped destructive, dynamic, and unknown choices keep the full visible label',()=>{
  for(const [key,label] of [['start','开始探索'],['finish','到达终点 · 86 米'],
-  ['hist-use','用这组起终点重新探索'],['hist-confirm','确认清除'],['hist-clear','清除北京的历史'],
+  ['hist-confirm','确认清除'],['hist-clear','清除北京的历史'],
   ['recent-place-4','同名地铁站 · 东门'],['future-choice','选择 "A" <门>']]){
   const markup=ui.actionButton(key,label);
   const body=markup.replace(/^[^>]*>/,'').split('</button>')[0];

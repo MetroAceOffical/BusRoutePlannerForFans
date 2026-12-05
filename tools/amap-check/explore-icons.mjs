@@ -75,12 +75,12 @@ const actions={
  'hist-edit':'edit','edit-history-back':'history',
  device:'device',pick:'place','swap-ends':'swapVertical',start:'explore',finish:'destination',retryfinish:'reset',near:'place','refresh-near':'refresh',return:'back',
  undo:'undo',hint:'hint',answer:'explore',closehelp:'collapse',history:'history',
- 'hist-close':'close','hist-list':'back','hist-use':'explore','hist-clear':'delete','hist-confirm':'delete','hist-cancel':'close',
+ 'hist-close':'close','hist-list':'back','hist-use':'explore','hist-delete':'delete','hist-clear':'delete','hist-confirm':'delete','hist-cancel':'close',
  'hist-tab-origin':'origin','hist-tab-destination':'destination','hist-tab-journeys':'history',
  'edit-origin':'origin','edit-destination':'destination',delete:'delete',
  share:'share','copy-share':'copy','close-share':'close'
 };
-const iconOnlyActions=new Set(['device','pick','swap-ends','refresh-near','undo','closehelp','history','hist-close','hist-list','delete','share','copy-share','close-share']);
+const iconOnlyActions=new Set(['device','pick','swap-ends','refresh-near','undo','closehelp','history','hist-close','hist-list','hist-use','hist-delete','delete','share','copy-share','close-share']);
 const buttonBody=(glyph,label,iconOnly)=>glyph+'<span'+(iconOnly?' class="sr"':'')+'>'+esc(label)+'</span>';
 export function actionButton(action,label,css='btn',disabled=false,pressed){
  let name=Object.hasOwn(actions,action)?actions[action]:'';

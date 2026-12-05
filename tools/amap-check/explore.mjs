@@ -19,7 +19,8 @@ const validRadius=n=>Number.isInteger(n)&&n>=1&&n<=50000;
 const endpoint=(p,k)=>p?.name||('选择'+roles[k]);
 export function createExplorer(h){
  const {host,overlay}=h;
- const archive=createExploreHistory(()=>window.localStorage),scope=()=>({demo:h.demo(),city:h.city()});
+ const archive=createExploreHistory(()=>window.localStorage),scope=()=>({demo:h.demo(),city:entryCity});
+ let entryCity='';
  let historyView=null,historyData=null,journeyId=null,journeyScope=null,recent=[],storageWarning='',paintedTrip='';
  let replaying=false,beforeReplay=null,replaySeq=0,focusedKey='',editBase=null,savedBase=null;
  let share=null;
@@ -129,18 +130,23 @@ export function createExplorer(h){
   if(id==='hist-list'){historyView={...historyView,record:null,confirm:false,loading:false,partial:false,message:''};leaveReplay()}
   if(id.startsWith('hist-record-')){historyView={...historyView,record:id.slice(12),confirm:false,loading:false,partial:false,message:''};showReplay();return}
   if(id==='hist-retry-stops'){showReplay();return}
-  if(id==='hist-finish'||id==='hist-unfinish'){
-   const v=historyView,r=historyData.journeys.find(it=>it.id===v.record);if(!r)return;
-   if(j&&journeyId===r.id&&id==='hist-finish'){
-    closeHistory();finishWalk=arrivalLeg(j,finishWalk);act('finish');return;
+  if(id==='hist-confirm'&&historyView.confirm&&historyView.record){
+   const v=historyView,sc=scope(),record=historyData.journeys.find(r=>r.id===v.record);
+   v.confirm=false;
+   if(!archive.removeJourney(sc,record)){
+    v.message='未能删除行程。请重新打开记录后再试。';
+    paint();return;
    }
-   const ok=archive.toggleArchivedArrival(scope(),r,id==='hist-finish');
-   historyData=readHistory();const updated=historyData.journeys.find(it=>it.id===r.id);
-   if(updated)drawReplay(updated,false);
-   v.message=ok?(id==='hist-finish'?'已按终点半径确认抵达。':'已撤回到达确认。'):'记录可能已更新或无法保存，请重新打开核对。';
-   h.note(v.message);paint();return;
+   if(journeyId===record.id&&journeyScope?.demo===sc.demo&&(sc.demo||journeyScope.city===sc.city)){
+    journeyId=journeyScope=editBase=savedBase=null;
+   }
+   historyData=readHistory();
+   Object.assign(v,{record:null,loading:false,partial:false,message:'已删除本条记录。'});
+   leaveReplay();paint();host.scrollTop=0;
+   host.querySelector('#trip-history-title')?.focus({preventScroll:true});
+   return;
   }
-  if(id==='hist-clear')historyView.confirm=true;
+  if((id==='hist-clear'&&!historyView.record)||(id==='hist-delete'&&historyView.record))historyView.confirm=true;
   if(id==='hist-cancel')historyView.confirm=false;
   if(id==='hist-confirm'&&historyView.confirm){
    const ok=archive.clear(scope());historyView.confirm=false;historyView.record=null;historyData=readHistory();
@@ -159,23 +165,23 @@ export function createExplorer(h){
   }
   paint();
  }
- let active=false,service,j,origin,destination,role,phase,rows,boarding,walk,lines,selected,detail,query,notice,radius,busy,epoch=0,helpSeq=0,proof,firstProof,hintLevel,answer,finishWalk,endCheck=0,finishError,visits;
+ let active=false,service,j,origin,destination,role,phase,rows,boarding,walk,boardingProblem,lines,selected,detail,query,notice,radius,busy,epoch=0,helpSeq=0,proof,firstProof,hintLevel,answer,finishWalk,endCheck=0,finishError,visits;
  function fresh(){
   share=null;
   replaySeq++;replaying=false;beforeReplay=null;resetFocus();
   historyView=historyData=journeyId=journeyScope=editBase=savedBase=null;recent=[];storageWarning='';epoch++;helpSeq++;endCheck++;origin=destination=role=j=boarding=walk=selected=detail=proof=firstProof=answer=finishWalk=null;
-  phase='setup';rows=[];lines=[];notice=query='';busy=false;radius=200;hintLevel=0;visits=[];finishError='';
+  phase='setup';rows=[];lines=[];notice=query=boardingProblem='';busy=false;radius=200;hintLevel=0;visits=[];finishError='';
  }
  function showNotice(s){notice=s;if(!replaying)h.note(s)}
  function newTask(){epoch++;busy=true;overlay.closeBubble();return epoch}
  function open(target=null,locate=false){
-  if(active)exit();fresh();active=true;service=h.enter();destination=target;role='origin';if(target){remember('destination',target);fog()}
+  if(active)exit();fresh();active=true;entryCity=h.city();service=h.enter();destination=target;role='origin';if(target){remember('destination',target);fog()}
   showNotice(h.demo()?'当前为江城示例。可选择示例站点，或连接高德探索真实城市。':'先选起点和终点。参考路线会保留到你主动查看时。');
   paint();if(target&&locate&&!h.demo())device();else if(target&&locate)showNotice('江城示例不使用设备位置。请搜索示例起点，或在图上选择。'),paint();
  }
  function exit(){if(!active)return;active=false;fresh();overlay.closeBubble();overlay.clearFog();h.leave()}
  function endpointField(key,value){
-  const label=roles[key],name=endpoint(value,key);
+  const label=[roles[key],value?.cityName].filter(Boolean).join(' · '),name=endpoint(value,key);
   return '<button type="button" class="journey-end" data-x="edit-'+key+'" aria-pressed="'+(role===key)+'" aria-label="'+E('更改'+label+'，'+name)+'">'+
    '<i aria-hidden="true">'+icon(key)+'</i><span><small>'+label+'</small><b>'+E(name)+'</b></span><em aria-hidden="true">'+icon('edit')+'</em></button>';
  }
@@ -195,7 +201,7 @@ export function createExplorer(h){
  }
  function rowList(kind){
   if(kind==='station'&&phase==='platform')return '<div class="rows journey-rows">'+rows.map((p,i)=>platformChoice(p,i,dist(distanceM(j.anchor.location,p.location)))).join('')+'</div>';
-  return '<div class="rows journey-rows">'+rows.map((p,i)=>'<button class="rowbtn" data-x="'+kind+'-'+i+'"><span class="keynum">'+numbered(i)+'</span><span>'+E(p.name)+'<br><small>'+E(kind==='place'?(typeof p.address==='string'?p.address:''):(p.mode==='metro'?'地铁站':'公交站')+((p.directionLabel||p.side)?' · '+(p.directionLabel||p.side):''))+'</small></span>'+(kind==='station'?'<small>直线 '+dist(distanceM(j.anchor.location,p.location))+'</small>':'')+'</button>').join('')+'</div>';
+  return '<div class="rows journey-rows">'+rows.map((p,i)=>'<button class="rowbtn" data-x="'+kind+'-'+i+'"><span class="keynum">'+numbered(i)+'</span><span>'+E(p.name)+'<br><small>'+E(kind==='place'?[p.cityName,p.address].filter(Boolean).join(' · '):[p.cityName,p.mode==='metro'?'地铁站':'公交站',p.directionLabel||p.side].filter(Boolean).join(' · '))+'</small></span>'+(kind==='station'?'<small>直线 '+dist(distanceM(j.anchor.location,p.location))+'</small>':'')+'</button>').join('')+'</div>';
  }
  function sharePanel(){
   if(share?.journey!==j)return '';
@@ -216,7 +222,8 @@ export function createExplorer(h){
  }
  function toggleShare(){
   if(!j?.legs.length)return;
-  share=share?.journey===j?null:{journey:j,text:journeyShareText(j,h.demo()?'江城示例':h.city()),feedback:''};
+  const cities=[...new Set([j.origin.cityName,j.destination.cityName].filter(Boolean))];
+  share=share?.journey===j?null:{journey:j,text:journeyShareText(j,h.demo()?'江城示例':cities.join(' → ')||entryCity),feedback:''};
   paint();
   if(share)host.querySelector('#journey-share-text')?.focus();
   else host.querySelector('[data-x="share"]')?.focus();
@@ -261,7 +268,7 @@ export function createExplorer(h){
   const focused=host.ownerDocument.activeElement,had=host.contains(focused),key=had?(focused.dataset.x||focused.id||''):'',scroll=host.scrollTop;
   h.historyChrome?.(!!historyView);
   if(historyView){
-   h.pickStyle?.(false);host.innerHTML=historyContent({...historyView,transfers:h.transfers,hasJourney:!!j},historyData,h.demo()?'江城示例':h.city());
+   h.pickStyle?.(false);host.innerHTML=historyContent({...historyView,transfers:h.transfers,hasJourney:!!j},historyData,h.demo()?'江城示例':entryCity);
    if(key)Array.from(host.querySelectorAll('[data-x]')).find(b=>b.dataset.x===key)?.focus({preventScroll:true});
    if(focusedKey)host.querySelector('[data-x="'+focusedKey+'"]')?.setAttribute('aria-current','true');
    restoreStops();host.scrollTop=scroll;h.syncNav();return;
@@ -273,7 +280,9 @@ export function createExplorer(h){
   const box=host.querySelector('#exp-lines');
   if(box){
    const view=detail||{stop:boarding,lines,selected},ls=view.lines||[],l=ls.find(l=>l.id===view.selected);
-   renderPanel(box,{transfers:h.transfers,gs:groupRoutes(ls),station:view.stop,lines:ls,focus:l?.id||'',live:true,city:h.demo()?'江城示例':h.city(),located:null,locatedIndex:view.locatedIndex??-1,canLocate:s=>!!point(s.location),color:h.color,directionStatus:'本站可用方向'});
+   const boardingNote=!detail&&l?.boardingStop!==undefined
+    ?boardingProblem||(l.boardable&&walk?'上车 · '+boarding.name+' · 步行 '+dist(walk.distance):''):'';
+   renderPanel(box,{transfers:h.transfers,gs:groupRoutes(ls),station:view.stop,lines:ls,focus:l?.id||'',live:true,city:h.demo()?'江城示例':view.stop?.cityName||h.city(),located:null,locatedIndex:view.locatedIndex??-1,canLocate:s=>!!point(s.location),color:h.color,directionStatus:'本站可用方向',boardingNote});
    box.querySelectorAll('[data-action="allPositions"]').forEach(b=>b.remove());
   }
   if(key){const target=[...host.querySelectorAll('[data-x],input')].find(b=>b.dataset.x===key||b.id===key);target?.focus({preventScroll:true})}
@@ -288,9 +297,14 @@ export function createExplorer(h){
   const paths=[...visits.flat(),...openLines.map(l=>l.path||l.via_stops?.map(s=>s.location)||[]),...legs.map(l=>l.path||[])];
   overlay.setFog({paths,points:[j.origin.location,j.anchor.location,...(['near','platform'].includes(phase)?rows.map(p=>p.location):[])]});h.trail(legs,[j.origin,j.destination]);
  }
- function setEndpoint(p){
+ async function setEndpoint(p){
   if(!role||!point(p?.location))return;
-  epoch++;busy=false;remember(role,p);if(role==='origin')origin=p;else destination=p;
+  const t=++epoch;
+  if(service.resolvePlace&&!p.cityName){
+   busy=true;showNotice('正在确认'+roles[role]+'所在城市…');paint();
+   p=await service.resolvePlace(p);if(t!==epoch)return;
+  }
+  busy=false;remember(role,p);if(role==='origin')origin=p;else destination=p;
   role=!origin?'origin':!destination?'destination':null;rows=[];phase='setup';query='';
   showNotice(role?'接下来选择'+roles[role]+'。':'起终点已选好，可以开始探索。');choices([],()=>{});h.center(p);fog();paint();
  }
@@ -311,7 +325,7 @@ export function createExplorer(h){
  }
  async function device(){
   if(h.demo()||!role||j)return;const t=newTask();showNotice('正在获取设备位置…');paint();
-  try{const p=await h.device(()=>t===epoch,!!(role==='origin'?destination:origin));if(p&&t===epoch){service=h.services();setEndpoint(p)}}
+  try{const p=await h.device(()=>t===epoch);if(p&&t===epoch)setEndpoint(p)}
   catch(e){if(t===epoch){showNotice(e.message+' 也可以搜索或在地图上选择。');paint()}}
   finally{if(t===epoch){busy=false;paint()}}
  }
@@ -339,12 +353,15 @@ export function createExplorer(h){
  }
  async function nearby(){
   if(!j||j.complete)return;
-  const t=newTask();boarding=selected=detail=walk=null;lines=[];rows=[];phase='near';showNotice('正在查找 '+radius+' 米内的公交站和地铁站…');
+  const t=newTask();boarding=selected=detail=walk=null;boardingProblem='';lines=[];rows=[];phase='near';showNotice('正在查找 '+radius+' 米内的公交站和地铁站…');
   choices([],()=>{},j.anchor,radius);fog();checkFinish();
-  try{const found=await service.near(j.anchor,radius,()=>t===epoch);if(t!==epoch)return;
+  try{
+   let partial=false;
+   const found=await service.near(j.anchor,radius,()=>t===epoch,()=>{partial=true});if(t!==epoch)return;
    rows=found.filter(p=>point(p.location)&&distanceM(j.anchor.location,p.location)<=radius+0.01).sort((a,b)=>distanceM(j.anchor.location,a.location)-distanceM(j.anchor.location,b.location));
    choices(rows,board,j.anchor,radius);
-   showNotice(rows.length?'找到 '+rows.length+' 个候选站台。':'没有查到站台。可以调整步行半径或撤回上一段。');
+   const summary=rows.length?'找到 '+rows.length+' 个候选站台。':'没有查到站台。可以调整步行半径或撤回上一段。';
+   showNotice(summary+(partial?'部分城市的站点查询未完成，可重新查找。':''));
   }catch(e){if(t===epoch)showNotice('附近站台查询未完成。'+e.message)}
   finally{if(t===epoch){busy=false;fog();paint()}}
  }
@@ -357,14 +374,21 @@ export function createExplorer(h){
     if(physical.length>1){rows=physical;phase='platform';choices(rows,board,j.anchor,radius);showNotice('同名站台有多个站位，请对照线路和行车方向选择上车点。');return}
     if(physical.length===1)stop=physical[0];
    }
-   const w=await service.walk(j.anchor,stop);if(t!==epoch)return;
-   if(!Number.isFinite(w?.distance))throw Error('步行距离尚未核实，请重试或选择其他站台。');
-   if(w.distance>j.radius){showNotice('实际需步行 '+dist(w.distance)+'，超过当前半径。可改选站台或调整半径。');return}
-   const found=await service.lines(stop);if(t!==epoch)return;
-   boarding=stop;walk=w;lines=found.map(l=>({...l,ready:true}));selected=null;detail=null;phase='lines';
+   if(service.resolvePlace){stop=await service.resolvePlace(stop);if(t!==epoch)return}
+   const w=await walkToBoarding(stop);if(t!==epoch)return;
+   const found=await (service.boardingLines||service.lines)(stop);if(t!==epoch)return;
+   boarding=stop;walk=w;boardingProblem='';lines=found.map(l=>({...l,ready:true}));selected=null;detail=null;phase='lines';
    showNotice(lines.length?'点地图上的下车站即可探索周围，也可以先选线路查看站序。':'本站没有可核实方向的线路。可以返回选择其他站台。');drawLines(true);
   }catch(e){if(t===epoch)showNotice('上车站查询未完成。'+e.message)}
   finally{if(t===epoch){busy=false;fog();paint()}}
+ }
+ async function walkToBoarding(stop){
+  const {anchor,radius}=j,straight=distanceM(anchor.location,stop.location);
+  if(straight>radius)throw Error('上车点直线距离 '+dist(straight)+'，超过当前步行半径。');
+  const w=await service.walk(anchor,stop);
+  if(!Number.isFinite(w?.distance)||w.distance<0||w.distance+2<straight)throw Error('步行距离尚未核实，请重试或选择其他站台。');
+  if(w.distance>radius)throw Error('实际需步行 '+dist(w.distance)+'，超过当前半径。可改选站台或调整半径。');
+  return w;
  }
  function drawLines(fit){
   if(replaying)return;
@@ -372,8 +396,36 @@ export function createExplorer(h){
  }
  function chooseLine(id){
   if(historyView||phase!=='lines'||!j||j.complete)return;
-  const v=detail||{lines};if(!v.lines.some(l=>l.id===id))return;
-  if(detail)detail.selected=id;else selected=id;overlay.closeBubble();drawLines(true);paint();
+  const line=(detail?.lines||lines).find(l=>l.id===id);if(!line)return;
+  overlay.closeBubble();
+  if(detail)detail.selected=id;
+  else{
+   selected=id;
+   if(line.boardingStop!==undefined&&(!walk||!sameStopPosition(line.boardingStop,boarding))){
+    switchBoarding(line);return;
+   }
+  }
+  drawLines(true);paint();
+ }
+ async function switchBoarding(line){
+  const t=newTask(),stop=line.boardingStop;
+  walk=null;boardingProblem='';
+  if(!stop){
+   busy=false;boardingProblem='未核实这个方向的上车站位，可查看沿线站序。';
+   showNotice(boardingProblem);drawLines(true);paint();return;
+  }
+  boarding=stop;drawLines(false);h.center(stop);
+  if(!line.boardable){
+   busy=false;showNotice('这一方向在此站终到，可查看沿线站序。');paint();return;
+  }
+  showNotice('正在核对前往这个方向上车点的步行路线…');paint();
+  try{
+   const verified=await walkToBoarding(stop);if(t!==epoch)return;
+   walk=verified;showNotice('已切换到开往 '+line.end_stop+' 的上车点，步行 '+dist(walk.distance)+'。');
+  }catch(e){
+   if(t!==epoch)return;
+   boardingProblem=e.message;showNotice(boardingProblem);
+  }finally{if(t===epoch){busy=false;paint()}}
  }
  function previewTransfer(line,index){
   if(historyView||phase!=='lines'||!j||j.complete||busy)return;
@@ -384,7 +436,11 @@ export function createExplorer(h){
  }
  async function inspect(stop){
   const t=newTask();showNotice('正在查看「'+stop.name+'」经停的线路…');paint();
-  try{const ls=await service.lines(stop);if(t!==epoch)return;detail={stop,lines:ls.map(l=>({...l,ready:true})),selected:null};phase='lines';drawLines(true);showNotice('正在查看经停线路。选好下车或换乘站后，可继续探索。')}
+  try{
+   if(service.resolvePlace){stop=await service.resolvePlace(stop);if(t!==epoch)return}
+   const ls=await service.lines(stop);if(t!==epoch)return;
+   detail={stop,lines:ls.map(l=>({...l,ready:true})),selected:null};phase='lines';drawLines(true);showNotice('正在查看经停线路。选好下车或换乘站后，可继续探索。')
+  }
   catch(e){if(t===epoch)showNotice('站台详情未载入。'+e.message)}
   finally{if(t===epoch){busy=false;paint()}}
  }
@@ -392,12 +448,13 @@ export function createExplorer(h){
   if(historyView||!j||phase!=='lines'||j.complete||!point(stop?.location))return false;
   const lineId=detail?detail.selected:selected;
   const local=lines.find(l=>l.id===lineId);
+  const available=walk?lines.filter(l=>!l.boardingStop||sameStopPosition(l.boardingStop,boarding)):[];
   const exact=local&&Number.isInteger(explicitIndex);
-  const preferred=local?ridesToStop(lines,stop,{lineId,index:exact?explicitIndex:undefined}):[];
+  const preferred=local?ridesToStop(available,stop,{lineId,index:exact?explicitIndex:undefined}):[];
   // A sequence click names one specific trip and occurrence. A map pin may serve several.
-  const options=preferred.length||exact?preferred:ridesToStop(lines,stop);
+  const options=preferred.length||exact?preferred:ridesToStop(available,stop);
   const here=distanceM(point(j.anchor.location),point(stop.location))<=1;
-  const via=detail&&!sameStopPosition(stop,detail.stop)?ridesToStop(lines,detail.stop):[];
+  const via=detail&&!sameStopPosition(stop,detail.stop)?ridesToStop(available,detail.stop):[];
   const revision=epoch,journey=j;
   const current=()=>active&&phase==='lines'&&epoch===revision&&j===journey&&!busy;
   const rideLabel=({line,index})=>lineNumber(line.name)+' · 往'+(line.end_stop||line.via_stops.at(-1).name)+' · 第 '+(index+1)+' 站';
@@ -412,6 +469,7 @@ export function createExplorer(h){
   else if(options.length===1)description='从「'+boarding.name+'」乘 '+rideLabel(options[0])+' 下车。';
   else if(options.length)description='从「'+boarding.name+'」有多种乘法，点击后可选择线路和方向。';
   else if(here)description='你已在这里，可以重新查看附近的公交站和地铁站。';
+  else if(!walk&&boardingProblem)description=boardingProblem;
   else if(sameStopPosition(stop,boarding))description='这是上车站，请点行车方向上的下一站或更远的站。';
   else if(via.length)description='需要先乘车到「'+detail.stop.name+'」，再从附近站台换乘。';
   else if(local?.boardable===false)description='该方向在当前上车站终到，请换一个有后续站点的方向。';
@@ -419,11 +477,12 @@ export function createExplorer(h){
   else description='从「'+boarding.name+'」没有查到直达这个站位的方向，请先选一个沿线换乘站。';
   const actions=[{label:'探索周围',icon:'explore',disabled:busy||(!options.length&&!here),onClick:()=>{if(current()){if(options.length)use(options,stop);else if(here)nearby()}}}];
   if(!busy&&!options.length&&!here&&via.length)actions.push({label:'先到'+detail.stop.name+'换乘',onClick:()=>use(via,detail.stop)});
-  actions.push({label:'查看详情',icon:'info',onClick:()=>inspect(stop)});
+  actions.push({label:'查看详情',icon:'info',disabled:busy,onClick:()=>inspect(stop)});
   h.center(stop);overlay.openBubble({point:point(stop.location),title:stop.name,description,actions});showNotice(description);paint();return true;
  }
  function commit({line,index}){
-  if(busy||!j||j.complete||phase!=='lines'||!lines.includes(line))return;
+  if(busy||!j||j.complete||phase!=='lines'||!walk||!lines.includes(line)||
+     line.boardingStop&&!sameStopPosition(line.boardingStop,boarding))return;
   try{if(!applyChange(commitRide(j,{boarding,walk,line,index,boardIndex:line.boardIndex})))return;visits.push(lines.map(l=>l.path||l.via_stops.map(s=>s.location)));preplan();nearby()}
   catch(e){showNotice(e.message);paint()}
  }
@@ -433,9 +492,10 @@ export function createExplorer(h){
   const promise=proof;showNotice('正在核对参考路线…');paint();
   let result=await promise;if(j!==ptr||t!==helpSeq)return;
   let fallback=false;
-  if(!result.error&&!result.plan&&j.legs.length&&original){const other=await original;if(j!==ptr||t!==helpSeq)return;if(other.plan){result=other;fallback=true}}
+  if(!result.error&&!result.plan&&j.legs.length&&original){const other=await original;if(j!==ptr||t!==helpSeq)return;if(other.plan?.legs?.length){result=other;fallback=true}}
   const plan=result.plan,legs=plan?.legs||[],ride=legs.find(l=>l.type==='ride');
   if(result.error){proof=null;answer={title:'参考查询暂未完成',text:'可稍后重试。仍可继续自行选站探索。'}}
+  else if(plan?.crossCity){answer={title:'跨城行程',text:'可以继续选站、选线路，逐段探索。'}}
   else if(!legs.length){answer={title:'未查到参考路线',text:'在当前范围内未查到公共交通方案。可以调整半径或撤回上一段继续探索。'}}
   else if(legs.some(l=>l.type==='walk'&&(!Number.isFinite(l.distance)||l.distance>radius))){
    answer={title:'参考方案超出步行条件',text:'返回的路线包含超出当前半径或距离未核实的步行段。可以调整半径，或继续自己寻找换乘。'};

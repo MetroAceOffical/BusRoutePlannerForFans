@@ -67,5 +67,19 @@ try{
  check(after.length===3&&after.some(r=>r.id!==original.id&&r.id!==other.id&&!r.legs.length)&&after.some(r=>JSON.stringify(r)===saved)&&after.some(r=>JSON.stringify(r)===savedOther),'新行程应有独立编号，两份已有历史保持原样');
  await act(recordAction);
  check(legCount()===5&&one('.trip-archived')?.textContent.includes('已抵达'),'重开后仍可选择原来的已完成记录');
+
+ step='只删除当前历史行程';
+ const reuse=one(action('hist-use')),remove=one(action('hist-delete'));
+ check(remove?.parentElement===reuse.parentElement&&!one(action('hist-clear')),'详情中的两个图标应并排显示');
+ check(reuse.getBoundingClientRect().top===remove.getBoundingClientRect().top&&
+  reuse.getBoundingClientRect().width===remove.getBoundingClientRect().width,'两个图标按钮应同高对齐且等宽');
+ const endpoints=JSON.parse(localStorage.getItem(storageKey));
+ await act('hist-delete');await act('hist-cancel');
+ check(records().length===3&&one(action('hist-delete')),'取消删除应保留选中的记录');
+ await act('hist-delete');await act('hist-confirm');
+ const remaining=JSON.parse(localStorage.getItem(storageKey));
+ check(!one('.trip-archived')&&!one(action(recordAction))&&one(action('hist-record-'+other.id)),'删除后返回剩余行程列表');
+ check(JSON.stringify(remaining.journeys)===JSON.stringify(after.filter(r=>r.id!==original.id))&&
+  ['origin','destination'].every(key=>JSON.stringify(remaining[key])===JSON.stringify(endpoints[key])),'删除应保留其他行程和常用起终点');
  frame.remove();document.getElementById('verdict').textContent='PASS';
 }catch(e){document.getElementById('verdict').textContent=step+' / '+e.message}

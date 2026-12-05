@@ -12,6 +12,7 @@ const base=new URL('../tools/amap-check/',import.meta.url);
 for(const [name,script] of [
  ['map toolbar works at mobile and desktop widths, including fullscreen','map-toolbar.browser.js'],
  ['real page traverses station bubble, lookup, transfer, answer, undo and finish in a browser','explore-workflow.browser.js'],
+ ['changing direction uses the matching physical platform and verifies its walk before recording','explore-direction.browser.js'],
  ['resume, edit and reuse a saved journey after reopening the page','explore-resume.browser.js']
 ])test(name,{skip:!browser},async t=>{
  const runner=await readFile(new URL(script,import.meta.url),'utf8');

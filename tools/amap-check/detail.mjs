@@ -57,6 +57,7 @@ function sequence(l,g,v){
   ?'<a class="chip seqIcon seqSchedule" target="_blank" rel="noopener noreferrer" href="https://ditu.amap.com/ssr/search/busline/'+l.id+'" aria-label="在高德查看首末班（新标签页）" title="在高德查看首末班">'+icon('schedule')+'</a>':'';
  return '<div class="seqBlock arrive"><div class="dirTools"><div><strong>开往 '+E(l.end_stop||stops.at(-1)?.name||'未知终点')+'</strong><small>'+E(n===1?v.directionStatus||'仅收录此方向':'方向 '+(idx+1)+' / '+n)+'</small></div><div class="seqControls">'+scheduleLink+layoutButton+directionButton+'</div></div>'+
  (v.live&&l.company?'<p class="sourcehint">运营方 · '+E(l.company)+'</p>':'')+
+ (v.boardingNote?'<p class="sourcehint direction-boarding" role="status">'+E(v.boardingNote)+'</p>':'')+
  (l.boardable===false?'<p class="sourcehint">'+(l.boardIndex===stops.length-1?'此站是该方向的终点，可查看沿线站序。':'此方向供沿线浏览，当前站台未列出此方向。')+'</p>':'')+
  (stops.length?'<ol class="seqGrid" aria-label="沿线站序">'+stops.map((s,i)=>{
   const current=samePlatform(s,v.station),oneWay=Boolean(s.one),flag=i===0?'首站':i===stops.length-1?'末站':'',valid=v.canLocate(s);

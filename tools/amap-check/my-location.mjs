@@ -25,10 +25,22 @@ export async function locateDevice(A,geo,isCurrent=()=>true){
  return result?{...result,location,accuracy}:null;
 }
 export async function cityAt(A,location,isCurrent=()=>true){
- await timeout(new Promise(ok=>A.plugin('AMap.Geocoder',ok)),10000,'城市查询插件加载超时。');
+ await loadGeocoder(A);
  if(!isCurrent())return null;
  const result=await runQuery(cb=>new A.Geocoder({extensions:'base'}).getAddress([...location],cb));
  return isCurrent()?addressCity(result?.regeocode?.addressComponent):null;
+}
+function loadGeocoder(A){
+ return timeout(new Promise(ok=>A.plugin('AMap.Geocoder',ok)),10000,'城市查询插件加载超时。');
+}
+export async function citiesAt(A,positions){
+ await loadGeocoder(A);
+ const coords=positions.map(p=>new A.LngLat(...p));
+ const result=await runQuery(cb=>new A.Geocoder({batch:true,extensions:'base'}).getAddress(coords,cb));
+ if(!Array.isArray(result?.regeocodes))throw Error('未能识别周边城市。');
+ return result.regeocodes.map(row=>{
+  try{return addressCity(row.addressComponent).city}catch{return ''}
+ });
 }
 
 // Only a user drag arms the lookup. Wait for inertia to settle, then ignore

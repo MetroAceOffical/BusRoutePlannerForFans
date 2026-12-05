@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {metroIndex,badgeMarkup,metroCatalog} from '../tools/amap-check/metro-transfers.mjs';
+import {metroIndex,badgeMarkup,metroCatalog,metroStopIndex} from '../tools/amap-check/metro-transfers.mjs';
 import {followDrag} from '../tools/amap-check/my-location.mjs';
 
 const stop=(name,x,y)=>({name,location:[x,y]});
@@ -17,6 +17,20 @@ test('same named rail platforms transfer even at different coordinates, excludin
  assert.deepEqual(bus.map(b=>b.number),['1']);
  assert.match(bus[0].title,/直线.*29/);
  assert.deepEqual(index.match(stop(p.name,118.92,31.89)),[]);
+});
+test('an interchange overview keeps each serving direction and locates that line’s own platform',()=>{
+ const current=stop('卡子门(地铁站)',118.79688,31.99482);
+ const other=stop('卡子门',118.79622,31.99512),near=stop('另一站',118.79614,31.9952);
+ const far=stop('卡子门',118.805,31.995),index=metroIndex();
+ const one={id:'10-out',...rail('地铁10号线','#D9B96E',near,current)};
+ const two={id:'3-out',...rail('地铁3号线','#008543',near,far,other)};
+ const back={id:'3-return',...rail('地铁3号线','#008543',other,near)};
+ const unrelated={id:'11-out',...rail('地铁11号线','',near,far)};
+ index.add([one,two,back,unrelated]);
+ assert.deepEqual(index.linesAt(current).map(line=>line.id),['10-out','3-out','3-return']);
+ assert.equal(metroStopIndex(current,two),2);
+ assert.equal(metroStopIndex(current,back),0);
+ assert.equal(metroStopIndex(current,unrelated),-1);
 });
 test('suburban line hints are checked against stops and requests are shared only within the same city',async()=>{
  let city='南京市',ready;

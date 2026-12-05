@@ -10,16 +10,22 @@ function fixture(){
  const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
  return {data,store,h:createExploreHistory(()=>store)};
 }
-test('nearby unfinished archive can be explicitly completed and undone without changing other entries',()=>{
- const {h}=fixture(),to={...b,name:'高家冲'},anchor={...to,location:[b.location[0]+.001,b.location[1]]};
- const legs=[{type:'ride',mode:'metro',name:'S3号线',from:a,to:anchor,distance:4000}];
- const started=startJourney(a,to,200);h.saveJourney(here,'old',{...started,legs});h.saveJourney(here,'another',started);
- const old=()=>h.journeys(here).find(r=>r.id==='old'),stamp=old().time;
- assert.equal(typeof h.toggleArchivedArrival,'function');assert.equal(h.toggleArchivedArrival(here,old(),true),true);
- assert.deepEqual(h.journeys(here).map(r=>r.id),['another','old']);assert.equal(old().time,stamp);
- assert.equal(old().complete,true);assert.equal(old().legs.at(-1).distanceBasis,'straight');assert.equal(old().legs.at(-1).confirmedFromHistory,true);
- assert.equal(h.toggleArchivedArrival(here,old(),true),false);assert.equal(h.toggleArchivedArrival(here,old(),false),true);assert.deepEqual(old().legs,legs);
- h.saveJourney(here,'old',{...started,legs,radius:5});assert.equal(h.toggleArchivedArrival(here,old(),true),false);
+test('deletes only the matching journey revision and leaves endpoint history and other cities intact',()=>{
+ const {h}=fixture(),trip=startJourney(a,b,200);
+ h.saveJourney(here,'target',trip);
+ h.saveJourney(here,'other',startJourney(b,a));
+ h.saveJourney(away,'target',trip);
+ const [other,old]=h.journeys(here),awayRecords=h.journeys(away);
+ const updated=h.updateJourney(here,old,{...trip,radius:300}).record;
+ const origin=h.places(here,'origin'),destination=h.places(here,'destination');
+ assert.equal(h.removeJourney(here,old),false);
+ assert.equal(h.removeJourney(here,updated),true);
+ assert.equal(h.removeJourney(here,updated),false);
+ assert.deepEqual(h.journeys(here),[other]);
+ assert.deepEqual(h.journeys(away),awayRecords);
+ assert.deepEqual(h.places(here,'origin'),origin);
+ assert.deepEqual(h.places(here,'destination'),destination);
+ assert.equal(h.updateJourney(here,updated,trip).status,'conflict');
 });
 test('remembers only chosen endpoints by role and city, with newest selections first',()=>{
  const {h,store}=fixture();
@@ -36,6 +42,14 @@ test('same-name map pins at different coordinates remain separate choices',()=>{
  const {h}=fixture();
  for(const location of [a.location,b.location])h.rememberPlace(here,'origin',{name:'地图选点',location});
  assert.deepEqual(h.places(here,'origin').map(p=>p.location),[[116.4,39.91],[116.38,39.9]]);
+});
+test('a journey keeps the two endpoint cities in one local history record',()=>{
+ const {h}=fixture(),origin={...a,cityName:'上海市'},destination={...b,cityName:'南京市'};
+ assert.ok(h.saveJourney(here,'cross-city',startJourney(origin,destination,200)));
+ const [record]=h.journeys(here);
+ assert.equal(record.origin.cityName,'上海市');
+ assert.equal(record.destination.cityName,'南京市');
+ assert.equal(h.places(here,'origin')[0].cityName,'上海市');
 });
 test('saved snapshots follow start, ride, finish and undo without duplicating a journey',async()=>{
  const {h,store}=fixture(),s=createDemoServices(),from=demoStop('w'),to=demoStop('s');

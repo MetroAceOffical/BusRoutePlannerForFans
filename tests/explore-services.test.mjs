@@ -22,7 +22,7 @@ function sdk(responses){
  return {A,calls,service:createExploreServices(A,{city:'北京'})};
 }
 
-test('place and nearby queries normalize coordinates, restrict the city and keep only in-radius public stops',async()=>{
+test('place search prefers the selected city and nearby search uses only the coordinate radius',async()=>{
  const pois=[
   {...place('桥口(公交站)',lnglat(loc),'shared'),type:'交通设施服务;公交车站;普通公交站',address:'7路'},
   {...place('桥口(公交站)',lnglat(across),'shared'),typecode:'150701'},
@@ -35,9 +35,74 @@ test('place and nearby queries normalize coordinates, restrict the city and keep
  assert.deepEqual(await service.search(' 公园 '),[begin]);
  const near=await service.near(begin,60);
  assert.deepEqual(near.map(p=>[p.id,p.mode,p.location]).sort(),[['shared','bus',loc],['shared','bus',across],['metro','metro',loc]].sort());
- assert.ok(calls.every(c=>c.opts.city==='北京'&&c.opts.citylimit===true&&!c.opts.map&&!c.opts.panel));
+ assert.equal(calls[0].opts.city,'北京');
+ assert.equal(calls[1].opts.city,undefined);
+ assert.ok(calls.every(c=>c.opts.citylimit===false&&!c.opts.map&&!c.opts.panel));
  assert.deepEqual(calls[0].args,['公园']);
  assert.ok(calls.some(c=>c.method==='searchNearBy'&&c.args[2]===60));
+});
+
+test('foreign results retain their city, line lookup follows the actual station, and no cross-city Transfer is sent',async()=>{
+ const sh=[121.327,31.198],nj=[118.797,31.969];
+ const station={...place('虹桥火车站',sh),cityname:'上海市',typecode:'150500'};
+ const destination={...place('南京南站',nj),cityName:'南京市'};
+ const {A,calls}=sdk({
+  'PlaceSearch.search':()=>ok({poiList:{pois:[station]}}),
+  'PlaceSearch.searchNearBy':()=>ok({poiList:{pois:[station]}}),
+  'StationSearch.search':()=>ok({stationInfo:[]})
+ });
+ const service=createExploreServices(A,{city:'南京市',lookupCity:p=>p[0]>120?'上海市':'南京市'});
+ const [match]=await service.search('上海虹桥火车站');
+ assert.equal(match.cityName,'上海市');
+ const [near]=await service.near({name:'地图选点',location:sh},200);
+ assert.equal(near.cityName,'上海市');
+ assert.equal((await service.resolvePlace({name:'地图选点',location:sh})).cityName,'上海市');
+ await service.lines(near);
+ assert.equal(calls.find(c=>c.key==='StationSearch').opts.city,'上海市');
+ assert.deepEqual(await service.plan(match,destination),{legs:[],crossCity:true});
+ assert.ok(!calls.some(c=>c.key==='Transfer'));
+});
+
+test('one radius supplements neighboring cities, deduplicates stations, and drops out-of-circle results',async()=>{
+ const anchor=[120.51148,31.84586],other=[120.51104,31.83864];
+ const bao={...place('包基(公交站)',anchor,'bao'),cityname:'苏州市',type:'公交车站'};
+ const zhong={...place('中科蓝郡(公交站)',other,'zhong'),cityname:'无锡市',type:'公交车站'};
+ const physical={...zhong,location:[other[0]+0.0002,other[1]]};
+ const far={...zhong,id:'far',location:[120.49,31.80]};
+ const {A,calls}=sdk({'PlaceSearch.searchNearBy':(_,options)=>ok({poiList:{
+  pois:options.city==='无锡市'?[zhong,physical,far]:[bao,zhong]
+ }})});
+ const service=createExploreServices(A,{city:'北京市',lookupCities:positions=>{
+  assert.deepEqual(positions[0],anchor);
+  assert.equal(positions.length,9);
+  assert.ok(positions.some(([,lat])=>lat<other[1]));
+  return ['苏州市','无锡市','无锡','苏州市','','苏州'];
+ }});
+ const rows=await service.near(anchor,3000);
+ assert.deepEqual(rows.map(x=>[x.name,x.location]),[['包基',anchor],['中科蓝郡',physical.location],['中科蓝郡',other]]);
+ assert.deepEqual(calls.map(c=>[c.opts.city,c.opts.citylimit,c.args[1],c.args[2]]),[
+  [undefined,false,anchor,3000],['无锡市',true,anchor,3000]
+ ]);
+});
+
+test('a failed neighboring city leaves successful nearby results available and reports incompleteness',async()=>{
+ const poi={...begin,cityname:'北京市',type:'公交车站'};
+ const {A}=sdk({'PlaceSearch.searchNearBy':(_,opts)=>opts.city?['error','SERVICE_NOT_AVAILABLE']:ok({poiList:{pois:[poi]}})});
+ const service=createExploreServices(A,{city:'北京市',lookupCities:()=>['北京市','廊坊市']});
+ let partial=false;
+ const rows=await service.near(begin,200,undefined,()=>{partial=true});
+ assert.equal(rows.length,1);
+ assert.equal(partial,true);
+});
+
+test('a transient search limit retries the current page and still checks the neighboring city',async()=>{
+ let primaryCalls=0;
+ const rows=[{...begin,cityname:'北京市',type:'公交车站'}];
+ const {A,calls}=sdk({'PlaceSearch.searchNearBy':(_,opts)=>
+  !opts.city&&++primaryCalls===1?['error','CUQPS_HAS_EXCEEDED_THE_LIMIT']:ok({poiList:{pois:opts.city?[]:rows}})});
+ const service=createExploreServices(A,{city:'北京市',lookupCities:()=>['北京市','廊坊市']});
+ assert.equal((await service.near(begin,200)).length,1);
+ assert.deepEqual(calls.map(c=>[c.opts.city,c.opts.pageIndex]),[[undefined,1],[undefined,1],['廊坊市',1]]);
 });
 
 const board=place('桥口',loc,'shared'), other=place('桥口',across,'shared');
@@ -140,6 +205,19 @@ test('walking never draws a straight shortcut across a gap between two provider 
  await assert.rejects(service.walk(begin,finish));
 });
 
+test('walking accounts for nearby snapped endpoints when checking a short station transfer',async()=>{
+ const from=place('西旸客运站',[119.382949,31.830863]);
+ const to=place('西旸客运站',[119.383069,31.830911]);
+ const snapped=[[119.382969,31.830933],[119.383069,31.830916]];
+ const result=(path,distance)=>({distance,steps:[{distance,path:path.map(lnglat)}]});
+ const service=routes=>sdk({'Walking.search':()=>ok({routes})}).service;
+ const walk=await service([result(snapped,10)]).walk(from,to);
+ assert.equal(Math.round(walk.distance),19);
+ assert.deepEqual(walk.path,snapped);
+ await assert.rejects(service([result(snapped,1)]).walk(from,to));
+ await assert.rejects(service([result(snapped.map(([x,y])=>[x,y+0.0003]),10)]).walk(from,to));
+});
+
 test('journey planning preserves ordered walking, bus and subway legs and chooses an alternative within the walk limit',async()=>{
  const b=place('桥口站',across),m=place('中心站',[116.403,39.905]),z=place('西口站',end);
  const segments=[walkSeg(loc,across,80),rideSeg('BUS','7路',b,m),rideSeg('SUBWAY','地铁2号线',m,z)];
@@ -222,6 +300,33 @@ test('a line-name search can discover the opposite platform and its full record 
  assert.deepEqual(resolved.map(p=>p.location),[loc,across]);
  assert.equal((await service.lines(resolved[1]))[0]?.id,'W');
  assert.deepEqual(calls.filter(c=>c.method==='searchById').map(c=>c.args[0]),['E']);
+});
+
+test('boarding details pair the same route across physical platforms while keeping unverified directions read-only',async()=>{
+ const east=line('east',[board,finish],{name:'江阴201路/K201路',start_stop:'顾山客运站',end_stop:'江阴汽车客运站'});
+ const westPlatform={...other,location:[116.4,39.903]};
+ const west=line('west',[finish,westPlatform,place('顾山客运站',[116.39,39.9])],{name:east.name,start_stop:east.end_stop,end_stop:east.start_stop});
+ const unrelated=line('short',[other,finish],{name:east.name,start_stop:'支线首站',end_stop:east.end_stop});
+ const fixture=opposite=>sdk({
+  'StationSearch.search':()=>ok({stationInfo:[{...board,buslines:[{id:'east'},{id:'west'}]}]}),
+  'LineSearch.searchById':([id])=>ok({lineInfo:[east,opposite].filter(l=>l.id===id)}),
+  'LineSearch.search':()=>ok({lineInfo:[east,opposite,unrelated]})
+ }).service;
+ const picked={...board,cityName:'无锡市',mode:'bus',feature:'platform',buslines:[{id:'east',name:east.name}]};
+ const rows=await fixture(west).boardingLines(picked);
+ assert.deepEqual(rows.map(l=>[l.id,l.boardingStop?.location,l.boardIndex,l.boardable]),[
+  ['east',loc,0,true],['west',westPlatform.location,1,true]
+ ]);
+ assert.equal(rows[1].boardingStop.cityName,'无锡市');
+ const [physical]=await fixture(west).platforms(picked,picked,3000);
+ assert.equal(physical.cityName,'无锡市');
+ const unverified={...west,via_stops:[finish,place('另一处站',[116.39,39.9])]};
+ const ambiguous={...west,via_stops:[finish,westPlatform,other,west.via_stops.at(-1)]};
+ for(const missing of [unverified,ambiguous]){
+  assert.deepEqual((await fixture(missing).boardingLines(picked)).map(l=>[l.id,l.boardIndex,l.boardable]),[
+   ['east',0,true],['west',-1,false]
+  ]);
+ }
 });
 
 test('platform records distinguish boarding from arrivals at the exact position, including a loop terminus',async()=>{
