@@ -1,0 +1,4 @@
+.superpowers/
+__pycache__/
+release/work/
+local-backups/
