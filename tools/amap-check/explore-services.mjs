@@ -35,10 +35,11 @@ function pathOf(points){
  return result;
 }
 function stationMode(p){
- const codes=String(p.typecode||'').split(/[;|]/);
- if(codes.some(c=>c.startsWith('1507')))return 'bus';
+ const typecode=p.typecode||p.typeCode;
+ const codes=String(typecode||'').split(/[;|,]/).map(c=>c.trim());
  if(codes.includes('150500'))return 'metro';
- if(p.typecode)return null;
+ if(codes.some(c=>c.startsWith('1507')))return 'bus';
+ if(typecode)return null;
  const type=String(p.type||'');
  if(/出入口|地铁口/.test(type))return null;
  if(/地铁站|轨道交通车站/.test(type))return 'metro';
@@ -108,14 +109,14 @@ export function createExploreServices(A,{city}){
   const p=xy(v);if(!p)throw Error('未获取到有效地图位置。');return p;
  }
  const coord=p=>A.LngLat?new A.LngLat(...p):p;
- const pages=(kind,options,method,args,read)=>pageItems(async n=>{
+ const pages=(kind,options,method,args,read,current)=>pageItems(async n=>{
   if(n>100)return [];
   const r=await query(kind,{...options,pageIndex:n,pageSize:25},method,...args);
   if(r===null)return [];
   const values=read(r);
   if(!Array.isArray(values))throw Error('高德未返回可读取的搜索结果。');
   return values;
- });
+ },current);
  // Pagination normally coalesces records by ID. For directional lines an
  // absent or reused ID must not hide a conflicting platform or branch.
  function byLineName(c,name){
@@ -137,10 +138,10 @@ export function createExploreServices(A,{city}){
    return [text(p.address)?{...item,address:text(p.address)}:item];
   });
  }
- async function near(anchor,radius){
+ async function near(anchor,radius,current){
   if(!Number.isInteger(radius)||radius<=0||radius>50000)throw Error('站点半径应为 1 至 50000 米。');
   const center=input(anchor),opts={city:chosenCity(),citylimit:true,type:'150700|150500'};
-  const pois=await pages('PlaceSearch',opts,'searchNearBy',['',coord(center),radius],r=>r.poiList?.pois);
+  const pois=await pages('PlaceSearch',opts,'searchNearBy',['',coord(center),radius],r=>r.poiList?.pois,current);
   return pois.flatMap(p=>{
    const item=place(p),mode=stationMode(p);if(!item||!mode)return [];
    const distance=apart(center,item.location);if(distance>radius)return [];
@@ -195,6 +196,11 @@ export function createExploreServices(A,{city}){
    return boardIndex<0?[]:[{...l,boardIndex,boardable:boardIndex<l.via_stops.length-1}];
   });
  }
+ async function metroStationLines(stop){
+  const pos=input(stop),name=stopName(stop.name);
+  return (await candidates(stop)).filter(l=>l.mode==='metro'&&l.via_stops.some(p=>
+   stopName(p.name)===name&&apart(pos,p.location)<=350));
+ }
  async function platforms(stop,anchor,radius){
   const center=input(anchor),poi=input(stop),name=stopName(stop.name),groups=new Map();
   if(!Number.isInteger(radius)||radius<1||radius>50000)throw Error('站点半径应为 1 至 50000 米。');
@@ -244,5 +250,5 @@ export function createExploreServices(A,{city}){
    }:{})};
   }),geometry);
  }
- return {search,near,lines,platforms,walk,plan,historyStops:ride=>historyDetail(ride,false),historyRide:ride=>historyDetail(ride,true)};
+ return {search,near,lines,metroStationLines,platforms,walk,plan,historyStops:ride=>historyDetail(ride,false),historyRide:ride=>historyDetail(ride,true)};
 }

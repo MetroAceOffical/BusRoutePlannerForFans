@@ -48,7 +48,7 @@ function viewBounds(map,w,h){
  return {left:sw[0]-dx,right:ne[0]+dx,bottom:sw[1]-dy,top:ne[1]+dy};
 }
 
-export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,transfers=()=>[]}){
+export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,onTransfer,transfers=()=>[]}){
  let layers=[],routes=[],pins=[],choicePins=[],bounds=[],selected='',frame=0,located=null,contextStation=null,contextLine='',picking=false;
  const ambient=new Map(),byId=new Map();
  const container=map.getContainer(),ctx=document.createElement('canvas').getContext?.('2d'),widths=new Map();
@@ -92,7 +92,9 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,transfers=()=>[
     a.m=marker(a.pos,el,activate,80);ambient.set(key,a);
    }
    a.s=s;
-   const caption=[s.name||'公交站台',s.directionLabel].filter(Boolean).join(' · ');
+   const stationType=s.mode==='metro'?'地铁站':'公交站台';
+   a.el.className='atlas-pin ambient'+(s.mode==='metro'?' metro-station':'');
+   const caption=[s.name||stationType,s.mode==='metro'?stationType:'',s.directionLabel].filter(Boolean).join(' · ');
    if(a.caption!==caption){
     a.caption=caption;a.name=stationNameParts(s.name||'公交站台');a.subline=undefined;
     paintName(a,s.directionLabel);
@@ -210,6 +212,10 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,transfers=()=>[
  function addPin(s,ids,ends,current=false,temporary=false){
   if(!point(s.location))return;
   const el=dot('',s.name),label=document.createElement('span');label.className='map-label';label.hidden=true;el.append(label);
+  if(onTransfer)label.addEventListener('click',event=>{
+   const badge=event.target.closest('[data-metro-line]');if(!badge)return;
+   event.stopPropagation();onTransfer(badge.dataset);
+  });
   const m=mark(s.location,el,()=>onStop(s),current?180:ends.length?115:100);
   pins.push({m,el,label,s,name:stationNameParts(s.name||'站台'),key:positionKey(s.location),ids,ends,current,temporary});
   if(!temporary&&(!routes.length||current))bounds.push(m);
@@ -244,7 +250,7 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,transfers=()=>[
    p.isLocated=sameMappedPlatform(s,located);p.active=!selected||p.ids.has(selected);
    const id=p.ids.has(selected)?selected:p.ids.size===1?p.ids.values().next().value:'';
    p.transfers=transfers(s,byId.get(id)?.line);
-   p.badges=badgeMarkup(p.transfers);
+   p.badges=badgeMarkup(p.transfers,Boolean(onTransfer));
    el.title=[s.name,...p.transfers.map(b=>b.title)].join(' · ');p.m.setTitle?.(el.title);
    p.end=ends.find(([id])=>!selected||id===selected);
    const type=current?'current':p.end?'end':'ordinary';

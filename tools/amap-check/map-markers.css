@@ -31,6 +31,11 @@
   background: #12675f;
   box-shadow: 0 0 0 1px #14554f, 0 1px 3px #143c3b66;
 }
+#liveMap .atlas-pin.ambient.metro-station {
+  background: #2467a0;
+  box-shadow: 0 0 0 1px #2467a0, 0 1px 3px #143c3b66;
+}
+.legend .bullet.metro-station { border-color: #3c86c8; background: #2467a0; }
 #liveMap .atlas-pin.ambient:focus-visible {
   outline: 3px solid #eaa536;
   outline-offset: 2px;
@@ -100,7 +105,15 @@
   text-shadow: none;
   white-space: nowrap;
 }
-.seqJump .metro-badge { display: grid; margin: 4px auto 0; }
+button.metro-badge[data-metro-line] {
+  border: 0;
+  border-radius: 50% !important;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+button.metro-badge:is(:hover, :focus-visible) { outline: 2px solid var(--ui-text); outline-offset: 2px; }
+.seqTransfers:not(.multiple) .metro-badge { display: grid; margin: 4px auto 0; }
 .legend .metro-badge { width: 18px; height: 18px; margin: 0; }
 .panelbody h2 .metro-badge { margin-inline-end: 7px; }
 .rnum .metro-badge { width: 17px; height: 17px; margin-inline-end: 4px; }

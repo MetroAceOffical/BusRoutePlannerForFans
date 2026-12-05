@@ -38,10 +38,16 @@ body :is(button,input,select,dialog,.editionTag,.rail,.metro,.pill,.rCard,.rnum,
  position:relative;flex:none;display:inline-grid;place-items:center;width:var(--ui-control-height);min-width:var(--ui-control-height);padding:0
 }
 .maphead.toolbar :is(#searchForm>.primary,.map-actions button) svg{width:18px;height:18px}
-.maphead.toolbar #radiusForm{flex:1 0 100%;flex-wrap:wrap;gap:var(--toolbar-gap);padding-top:8px;border-top:1px solid var(--ui-line);font-size:13px;font-variant-numeric:tabular-nums}
-.maphead #radiusForm :is(button,input){min-height:var(--ui-control-height)}
-.maphead #radiusForm input{width:70px}
-.maphead #radiusForm label{margin-inline-end:4px;color:var(--ui-muted)}
+#detailPanel:has(#radiusForm:not([hidden])) #panel{flex:none;padding-bottom:0}
+#radiusForm{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 16px 10px;font-size:13px;font-variant-numeric:tabular-nums}
+#radiusForm .radius-custom{display:flex;align-items:center;gap:6px}
+#radiusForm :is(button,input){height:30px;min-height:30px;padding:3px 8px;font-size:13px}
+#radiusForm input{width:72px}
+#radiusForm #applyRadius{width:30px;padding:0}
+#radiusForm label{color:var(--ui-muted)}
+#nearResults{min-height:0;max-height:370px;overflow-y:auto;padding-top:0}
+#nearResults .rows{max-height:none;overflow:visible;margin-top:0}
+.atlas-fullscreen #nearResults{max-height:none}
 .maphead.toolbar .map-actions button[aria-pressed=true]{color:var(--ui-on-accent);background:var(--ui-accent);border-color:var(--ui-accent)}
 .maphead.toolbar .map-actions button[aria-pressed=true]:hover{background:var(--ui-accent-hover);border-color:var(--ui-accent-hover)}
 @media(min-width:691px){.maphead.toolbar:has(.map-stops:not([hidden])) #searchForm{flex-basis:16rem}}

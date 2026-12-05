@@ -21,32 +21,36 @@ function badgeTextColor(color){
  });
  return .2126*r+.7152*g+.0722*b>.179?'#000':'#fff';
 }
-export function badgeMarkup(rows=[]){
- return rows.map(({number,color,title})=>{
+export function badgeMarkup(rows=[],interactive=false){
+ return rows.map(({number,color,title,lineId,index})=>{
   const bg=hexColor(color)||missingRailColor,label=esc(title+(color?'':'（高德未提供线路色）'));
   const text=number.replace(/线$/,'').slice(0,3);
-  return '<span class="metro-badge" role="img" aria-label="'+label+'" title="'+label+
-   '" style="background:'+bg+';color:'+badgeTextColor(bg)+';--metro-number-size:'+(text.length>2?9:12)+'px">'+esc(text)+'</span>';
+  const jump=interactive&&lineId&&Number.isInteger(index),tag=jump?'button':'span';
+  const attrs=jump?'type="button" data-metro-line="'+esc(lineId)+'" data-metro-stop="'+index+'"':'role="img"';
+  return '<'+tag+' class="metro-badge" '+attrs+' aria-label="'+(jump?'查看 ':'')+label+'" title="'+label+
+   '" style="background:'+bg+';color:'+badgeTextColor(bg)+';--metro-number-size:'+(text.length>2?9:12)+'px">'+esc(text)+'</'+tag+'>';
  }).join('');
 }
 
 // A 0.01 degree cell and its eight neighbours cover 350 m across China.
 const cell=v=>Math.floor(v*100);
 export function metroIndex(){
- const grid=new Map(),colors=new Map(),seen=new WeakSet();
+ const grid=new Map(),colors=new Map(),routes=new Map(),seen=new WeakSet();
  function add(lines){
   for(const l of lines){
    if(!rail(l)||!l.name||!l.via_stops?.length||seen.has(l.via_stops))continue;
    if((l.status!=null&&String(l.status)!=='1')||/在建|规划|停运/.test(l.name))continue;
    seen.add(l.via_stops);
+   const lineId=l.id?String(l.id):'';
+   if(lineId)routes.set(lineId,l);
    const {number,title:name,color}=railLineBadge(l);
    if(color||!colors.has(number))colors.set(number,color);
-   for(const stop of l.via_stops){
+   for(const [index,stop] of l.via_stops.entries()){
     const pos=point(stop.location);
     if(!pos||!stop.name)continue;
     const key=cell(pos[0])+','+cell(pos[1]);
     if(!grid.has(key))grid.set(key,new Map());
-    grid.get(key).set(number+'/'+pos+'/'+stop.name,{pos,name,number,station:clean(stop.name)});
+    grid.get(key).set(number+'/'+pos+'/'+stop.name,{pos,name,number,station:clean(stop.name),lineId,index});
    }
   }
  }
@@ -55,20 +59,40 @@ export function metroIndex(){
   const own=rail(line)?lineKey(line.name):'',sameStation=own||s.mode==='metro'||/地铁站[)）]$/.test(s.name);
   const x=cell(pos[0]),y=cell(pos[1]),matches=new Map();
   for(let i=x-1;i<=x+1;i++)for(let j=y-1;j<=y+1;j++){
-   for(const {pos:p,name,number,station} of grid.get(i+','+j)?.values()||[]){
+   for(const {pos:p,name,number,station,lineId,index} of grid.get(i+','+j)?.values()||[]){
     if(number===own||sameStation&&station!==clean(s.name))continue;
     const distance=distanceM(pos,p);
     if(distance>(sameStation?350:200)||distance>=matches.get(number)?.distance)continue;
     const title=(sameStation?'换乘 ':'附近 ')+name+' · '+station+(sameStation?'':' · 直线约 '+Math.round(distance)+' 米');
-    matches.set(number,{number,color:colors.get(number),title,distance});
+    matches.set(number,{number,color:colors.get(number),title,distance,lineId,index});
    }
   }
   return [...matches.values()].sort((a,b)=>a.number.localeCompare(b.number,'zh',{numeric:true}));
  }
- return {add,match,has:name=>colors.has(lineKey(name))};
+ function stations([west,south,east,north]){
+  const stops=new Map();
+  for(const entries of grid.values())for(const {pos,station,name,lineId} of entries.values()){
+   const [x,y]=pos;if(!lineId||x<west||x>east||y<south||y>north)continue;
+   const key=JSON.stringify([station,pos]);
+   if(!stops.has(key))stops.set(key,{name:station,location:pos,mode:'metro',lines:new Set()});
+   stops.get(key).lines.add(name);
+  }
+  return [...stops.values()].map(({lines,...stop})=>({...stop,directionLabel:[...lines].join(' / ')}));
+ }
+ function linesAt(stop){
+  const pos=point(stop.location),name=clean(stop.name);if(!pos||!name)return [];
+  return [...routes.values()].filter(line=>line.via_stops.some(s=>{
+   const p=point(s.location);return p&&clean(s.name)===name&&distanceM(pos,p)<=350;
+  }));
+ }
+ function target(lineId,index){
+  const line=routes.get(lineId);
+  if(Number.isInteger(index)&&point(line?.via_stops[index]?.location))return {line,index};
+ }
+ return {add,match,stations,linesAt,target,has:name=>colors.has(lineKey(name))};
 }
 
-// Load once on entering route details, never for every pin or pan.
+// Share the city catalog between the station layer and route details.
 export function metroCatalog(A,city,refresh,delay=850){
  const cities=new Map();
  function ensure(lines=[]){
@@ -112,5 +136,6 @@ export function metroCatalog(A,city,refresh,delay=850){
    index.loading=false;if(current())refresh(!index.loaded&&index.retry>Date.now());
   });
  }
- return {ensure,match:(s,l)=>cities.get(city())?.match(s,l)||[]};
+ return {ensure,match:(s,l)=>cities.get(city())?.match(s,l)||[],stations:bounds=>cities.get(city())?.stations(bounds)||[],
+  linesAt:s=>cities.get(city())?.linesAt(s)||[],target:(id,index)=>cities.get(city())?.target(id,index)};
 }

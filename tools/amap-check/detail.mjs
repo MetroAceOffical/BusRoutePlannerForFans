@@ -64,12 +64,12 @@ function sequence(l,g,v){
   const {name,subtitle}=stationNameParts(s.name||'未命名站');
   const caption='<span class="seqNames"><span class="seqName">'+E(name)+'</span>'+
    (subtitle?'<small class="seqSubname">'+E(subtitle)+'</small>':'')+'</span>';
-  const label=[i+1,s.name,current?'当前站':'',oneWay?'单向停靠':'',...badges.map(b=>b.title),valid?'在地图定位':'坐标未提供'].filter(Boolean).join('，');
+  const label=[i+1,s.name,current?'当前站':'',oneWay?'单向停靠':'',valid?'在地图定位':'坐标未提供'].filter(Boolean).join('，');
   return '<li class="seqStop'+(current?' current':'')+(oneWay?' one':'')+'">'+
    (i<stops.length-1?'<i aria-hidden="true" class="seqLink"></i>':'')+
    '<button class="seqJump" data-stop-index="'+i+'" aria-label="'+E(label)+'" aria-pressed="'+(v.locatedIndex===i)+'" '+(valid?'':'disabled')+'>'+
-   '<span class="node">'+String(i+1).padStart(2,'0')+'</span>'+caption+
-   (badges.length?'<span class="seqTransfers'+(badges.length>1?' multiple':'')+'">'+badgeMarkup(badges)+'</span>':'')+'</button>'+
+   '<span class="node">'+String(i+1).padStart(2,'0')+'</span>'+caption+'</button>'+
+   (badges.length?'<span class="seqTransfers'+(badges.length>1?' multiple':'')+'">'+badgeMarkup(badges,true)+'</span>':'')+
    (flag?'<small class="seqFlag">'+flag+'</small>':'')+'</li>';
  }).join('')+'</ol>':'<p>高德未提供这个方向的站序。</p>')+
  (v.located?'<div class="locinfo">已定位 · '+E(v.located.name)+'</div>':'')+'</div>';
@@ -79,7 +79,7 @@ export function renderPanel(panel,v){
  const positionsButton=live&&station?.physical
   ?'<button type="button" class="chip station-positions" data-action="allPositions" aria-label="查看同名站台" title="查看同名站台">'+icon('platforms')+'</button>':'';
  panel.innerHTML='<div class="eyeline">'+(station?'PLATFORM / 站台':'BUS LINE / 线路')+'</div><div class="detail-title"><h2>'+(station?E(cleanStation(station.name)):railIcon(lines.find(l=>l.id===focus)||lines[0])+E(lineNumber(lines[0]?.name)))+'</h2>'+positionsButton+'</div><p>'+E(station?(station.side||coordinate(station.location)||'具体站台'):'按行车方向阅读')+(live?' · '+E(v.city):' · 江城示例')+'</p>'+
- badgeMarkup(station?v.transfers?.(station,lines.find(l=>l.id===focus)):[])+'<span class="pill">'+gs.length+' 条线路</span>'+(live&&station?(station.physical?(station.incomplete?'<p class="sourcehint">站台索引不完整，已保留站序中确认的线路。</p>':''):'<p class="sourcehint">同线方向已合并。高德可能合并同名站台，请核对现场站牌。</p>'):'')+
+ badgeMarkup(station?v.transfers?.(station,lines.find(l=>l.id===focus)):[],true)+'<span class="pill">'+gs.length+' 条线路</span>'+(live&&station&&station.mode!=='metro'?(station.physical?(station.incomplete?'<p class="sourcehint">站台索引不完整，已保留站序中确认的线路。</p>':''):'<p class="sourcehint">同线方向已合并。高德可能合并同名站台，请核对现场站牌。</p>'):'')+
  '<div class="cards routeCards">'+gs.map((g,i)=>{
   const l=chooseDirection(g,focus),sel=focus===l.id,st=l.via_stops||[],from=l.start_stop||st[0]?.name||'首站待查',to=l.end_stop||st.at(-1)?.name||'末站待查';
   return '<div class="lineEntry" style="--c:'+v.color(i,l)+'"><button class="rCard" data-line="'+i+'" aria-expanded="'+sel+'" aria-pressed="'+sel+'" '+(!l.ready?'disabled':'')+'><span class="linehead"><span class="rnum">'+railIcon(l)+E(g.name)+'</span><span>'+E(from)+'</span><span class="arr">→</span><span>'+E(to)+'</span></span><small>'+(!l.ready?(l.error?'详情未载入 · '+E(l.error):'正在读取线路…'):serviceHours(l)+' · '+st.length+' 站')+'</small></button>'+g.directions.filter(d=>d.error).map(d=>'<button class="back" data-retry="'+lines.indexOf(d)+'">重试往'+E(d.end_stop||'未知终点')+'方向</button>').join('')+(sel&&l.ready?sequence(l,g,v):'')+'</div>'

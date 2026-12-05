@@ -3,7 +3,6 @@ VERSIONS={
  'scene.js':'history1','fullscreen.js':'history1',
  'city-picker.js':'2','detail.js':'explore1'
 }
-RELEASE='mapedit2'
 for name in ['explore-map.js','explore-overlay.js','explore-overlay.css','explore-model.js','explore-demo.js',
              'explore-services.js','explore-icons.css','explore-trail.js','explore-history-stops.js',
              'explore-ride-stops.js','explore-platform.js']:
@@ -23,6 +22,13 @@ for name in [
  'interaction.css','live.css','map-markers.css','map-scale.js','metro-transfers.js','model.js','my-location.js',
  'platforms.js','query.js','routes.js','sample.js','scene.js','site-header.css','split-layout.js','stop-layer.js',
  'viewport-stops.js','workspace.css',
+]:
+ VERSIONS[name]='mapedit2'
+RELEASE='mapedit3'
+for name in [
+ 'atlas.js','detail.js','explore-guides.js','explore-history-view.js','explore-icons.js',
+ 'explore-map.js','explore-services.js','explore.js','interaction.css','map-markers.css',
+ 'metro-transfers.js','scene.js','stop-layer.js','workspace.css',
 ]:
  VERSIONS[name]=RELEASE
 def versioned(source):

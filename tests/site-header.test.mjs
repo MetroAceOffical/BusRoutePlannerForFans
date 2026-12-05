@@ -20,15 +20,22 @@ test('the single map page keeps its theme and settings, with an SVG tools menu c
  assert.match(readFileSync(new URL('brand/showcase-theme.js',local),'utf8'),/bus-display-theme/);
  assert.match(readFileSync(new URL('site-header.css',local),'utf8'),/\.atlas-fullscreen \.atlas-controls\{display:none\}/);
 });
-test('city search, radius and the single point-picking button sit in the map header',()=>{
+test('city search and point picking stay in the header while radius settings precede nearby results',()=>{
  const bar=html.match(/<header class="maphead[^>]*>[\s\S]*?<\/header>/)?.[0]||'';
- for(const id of ['cityPicker','searchForm','q','kind','journeyHistoryToggle','pick','radiusForm'])assert.ok(bar.includes('id="'+id+'"'),id);
+ for(const id of ['cityPicker','searchForm','q','kind','journeyHistoryToggle','pick'])assert.ok(bar.includes('id="'+id+'"'),id);
+ assert.doesNotMatch(bar,/id="radiusForm"/);
+ const detail=html.match(/<aside[^>]*id="detailPanel"[^>]*>[\s\S]*?<\/aside>/)?.[0]||'';
+ assert.match(detail,/id="panel"><\/div>\s*<form id="radiusForm"/);
+ assert.match(detail,/<form id="radiusForm"[\s\S]*?<\/form>\s*<div[^>]*id="nearResults"/);
+ assert.match(detail,/data-r="100"[^>]*>100<\/button>/);
+ assert.match(detail,/data-r="200"[^>]*>200<\/button>/);
  assert.match(bar,/id="pick"[^>]*aria-pressed="false"[^>]*>[\s\S]*?<svg/);
  assert.doesNotMatch(html,/class="rail"/);
  assert.match(bar,/id="navReset"[\s\S]*id="ambientToggle"[^>]*aria-pressed="true"/);
  const js=readFileSync(new URL('atlas.mjs',local),'utf8');
  assert.doesNotMatch(js,/在地图上选点找站|\$\('guideNav'\)/);
  assert.match(js,/\$\('pick'\)\.setAttribute\('aria-pressed',String\(picking\)\)/);
+ assert.match(js,/decorateAction\(\$\('applyRadius'\),'check','应用自定义半径',true\)/);
 });
 test('map controls are inside the canvas and routine status has no footer row',()=>{
  const stage=html.slice(html.indexOf('id="mapStage"'),html.indexOf('<footer class="mapfoot"'));

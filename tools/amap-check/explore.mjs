@@ -273,7 +273,7 @@ export function createExplorer(h){
   const box=host.querySelector('#exp-lines');
   if(box){
    const view=detail||{stop:boarding,lines,selected},ls=view.lines||[],l=ls.find(l=>l.id===view.selected);
-   renderPanel(box,{transfers:h.transfers,gs:groupRoutes(ls),station:view.stop,lines:ls,focus:l?.id||'',live:true,city:h.demo()?'江城示例':h.city(),located:null,locatedIndex:-1,canLocate:s=>!!point(s.location),color:h.color,directionStatus:'本站可用方向'});
+   renderPanel(box,{transfers:h.transfers,gs:groupRoutes(ls),station:view.stop,lines:ls,focus:l?.id||'',live:true,city:h.demo()?'江城示例':h.city(),located:null,locatedIndex:view.locatedIndex??-1,canLocate:s=>!!point(s.location),color:h.color,directionStatus:'本站可用方向'});
    box.querySelectorAll('[data-action="allPositions"]').forEach(b=>b.remove());
   }
   if(key){const target=[...host.querySelectorAll('[data-x],input')].find(b=>b.dataset.x===key||b.id===key);target?.focus({preventScroll:true})}
@@ -341,7 +341,7 @@ export function createExplorer(h){
   if(!j||j.complete)return;
   const t=newTask();boarding=selected=detail=walk=null;lines=[];rows=[];phase='near';showNotice('正在查找 '+radius+' 米内的公交站和地铁站…');
   choices([],()=>{},j.anchor,radius);fog();checkFinish();
-  try{const found=await service.near(j.anchor,radius);if(t!==epoch)return;
+  try{const found=await service.near(j.anchor,radius,()=>t===epoch);if(t!==epoch)return;
    rows=found.filter(p=>point(p.location)&&distanceM(j.anchor.location,p.location)<=radius+0.01).sort((a,b)=>distanceM(j.anchor.location,a.location)-distanceM(j.anchor.location,b.location));
    choices(rows,board,j.anchor,radius);
    showNotice(rows.length?'找到 '+rows.length+' 个候选站台。':'没有查到站台。可以调整步行半径或撤回上一段。');
@@ -374,6 +374,13 @@ export function createExplorer(h){
   if(historyView||phase!=='lines'||!j||j.complete)return;
   const v=detail||{lines};if(!v.lines.some(l=>l.id===id))return;
   if(detail)detail.selected=id;else selected=id;overlay.closeBubble();drawLines(true);paint();
+ }
+ function previewTransfer(line,index){
+  if(historyView||phase!=='lines'||!j||j.complete||busy)return;
+  const stop=line.via_stops[index];
+  overlay.closeBubble();detail={stop:{...stop,mode:'metro'},lines:[{...line,mode:'metro',ready:true}],selected:line.id,locatedIndex:index};
+  drawLines(false);h.center(stop);showNotice('正在查看 '+lineNumber(line.name)+' · '+stop.name+'。');paint();
+  host.querySelector('[data-stop-index="'+index+'"]')?.scrollIntoView({block:'nearest'});
  }
  async function inspect(stop){
   const t=newTask();showNotice('正在查看「'+stop.name+'」经停的线路…');paint();
@@ -492,6 +499,7 @@ export function createExplorer(h){
  host.onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
   if(b.dataset.x){act(b.dataset.x);return}
   if(phase!=='lines')return;
+  if(b.dataset.metroLine!==undefined){h.jumpMetro?.(b.dataset);return}
   if(b.dataset.action==='sequenceLayout'){toggleSequence(host);return}
   const v=detail||{lines,selected},groups=groupRoutes(v.lines),line=v.lines.find(l=>l.id===v.selected);
   if(b.dataset.line!=null){chooseLine(chooseDirection(groups[+b.dataset.line],v.selected).id);return}
@@ -501,7 +509,7 @@ export function createExplorer(h){
  host.onsubmit=e=>{e.preventDefault();const form=e.target;if(form.dataset.form==='search'){search(form.querySelector('input').value);return}
   if(form.dataset.form==='radius'){const v=+form.querySelector('input').value;if(!j||!validRadius(v)||!applyChange({...j,radius:v}))return;radius=v;preplan();nearby()}};
  host.oninput=e=>{if(e.target.id==='exp-word')query=e.target.value};
- return {get active(){return active},get picking(){return active&&!historyView&&!j&&phase==='pick'},get hasJourney(){return !!j},open,openHistory,toggleHistory:()=>historyView?closeHistory():openHistory(),exit,back,mapPick,chooseLine,stopClick,
+ return {get active(){return active},get picking(){return active&&!historyView&&!j&&phase==='pick'},get hasJourney(){return !!j},open,openHistory,toggleHistory:()=>historyView?closeHistory():openHistory(),exit,back,mapPick,chooseLine,stopClick,previewTransfer,
   mapStop(p){if(historyView)return true;if(!active)return false;if(mapPick(p))return true;if(j&&['near','platform'].includes(phase)){const match=rows.find(s=>samePlatform(s,p));if(match)board(match);return true}return stopClick(p)},
   fit(){resetFocus();host.querySelectorAll('.leg-locate[aria-current]').forEach(b=>b.removeAttribute('aria-current'));if(replaying){h.fitJourney?.();return}if(!j){if(origin||destination)h.center(destination||origin);return}if(phase==='lines')drawLines(true);else if(j.legs.length&&h.fitJourney?.())overlay.refresh();else if(['near','platform'].includes(phase))choices(rows,board,j.anchor,radius);else {fog();if(!h.fitJourney?.())h.center(j.destination)}},
   resize(){const box=host.querySelector('#exp-lines');if(box)fitSequence(box);overlay.refresh()},

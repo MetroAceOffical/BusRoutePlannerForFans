@@ -86,7 +86,6 @@
  gap: 3px;
  margin: 4px auto 2px;
 }
-.seqGrid[data-layout="list"] .seqTransfers.multiple { margin: 2px 0 5px; }
 .seqGrid .seqTransfers.multiple .metro-badge {
  width: 17px;
  height: 17px;
@@ -141,13 +140,13 @@
  line-height: 1.4;
 }
 .seqGrid[data-layout="list"] .seqTransfers {
- grid-column: 2;
  display: flex;
  flex-wrap: wrap;
  gap: 3px;
- margin-bottom: 5px;
+ margin: 0 0 5px calc(var(--seq-track) + 8px);
 }
-.seqGrid[data-layout="list"] .metro-badge { margin: 0; }
+.seqGrid[data-layout="list"] .seqTransfers.multiple { margin: 2px 0 5px calc(var(--seq-track) + 8px); }
+.seqGrid[data-layout="list"] .seqTransfers .metro-badge { margin: 0; }
 .seqGrid[data-layout="list"] .seqFlag { margin: 0 0 0 calc(var(--seq-track) + 8px); }
 .seqGrid[data-layout="list"] .seqLink {
  top: 16px;
