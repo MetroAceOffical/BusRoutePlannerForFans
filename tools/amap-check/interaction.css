@@ -1,0 +1,141 @@
+.mapstage { position: relative; min-width: 0; isolation: isolate; }
+.mapstage .map-fullscreen {
+ position: absolute;
+ z-index: 2;
+ inset-block-start: 9px;
+ inset-inline-end: 9px;
+ gap: 5px;
+ min-height: 36px;
+ padding: 5px 9px;
+ border-color: var(--ui-muted);
+ box-shadow: 0 2px 6px #132b1a24;
+}
+.map-fullscreen svg { width: 15px; height: 15px; }
+.mapstage .north { right: auto; left: 12px; }
+.maphead { flex-wrap: wrap; }
+.map-actions { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: 5px; }
+.map-actions button { min-height: 32px; padding: 4px 9px; font-size: 13px; }
+.map-actions button:disabled:hover { border-color: var(--ui-line); background: var(--ui-surface); }
+
+.seqJump {
+ position: relative;
+ display: block;
+ width: 100%;
+ margin: 0 auto;
+ padding: 0 1px 4px;
+ border: 0;
+ border-radius: 4px;
+ background: transparent;
+ color: inherit;
+}
+.seqJump:hover .seqName, .seqJump:focus-visible .seqName { text-decoration: underline; }
+.seqJump[aria-pressed="true"] .node { background: var(--c); color: var(--ui-surface); outline: 2px solid var(--c); outline-offset: 2px; }
+.seqJump[aria-pressed="true"] .seqName { color: var(--c); font-weight: 750; }
+.dirTools {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 6px;
+ margin: 8px 0 12px;
+}
+.dirTools small { display:block; flex: 1 0 100%; font-size: 12px; color: var(--ui-muted); }
+.dirTools button, button.direction, .direction button {
+ min-height: 36px;
+ padding: 5px 9px;
+ border: 1px solid var(--ui-line);
+ border-radius: 4px;
+ background: var(--ui-surface);
+ color: var(--ui-text);
+ line-height: 1.35;
+ font-size: 13px;
+ overflow-wrap: anywhere;
+}
+.dirTools button:hover:enabled, button.direction:hover:enabled, .direction button:hover:enabled { border-color: var(--ui-accent); }
+.dirTools button[aria-pressed="true"], button.direction[aria-pressed="true"], .direction button[aria-pressed="true"] {
+ background: var(--ui-accent-soft);
+ border-color: var(--ui-accent);
+ color: var(--ui-accent);
+ font-weight: 700;
+}
+
+/* The same shell is used for native fullscreen and the in-page fallback. */
+html.atlas-fullscreen, .atlas-fullscreen body { overflow: hidden; overscroll-behavior: none; }
+.atlas-fullscreen :is(.topbar,.intro,.bottomline) { display: none; }
+.atlas-fullscreen #mapPage {
+ position: fixed;
+ inset: 0;
+ z-index: 10;
+ width: 100%;
+ height: 100%;
+ height: 100dvh;
+ display: flex;
+ flex-direction: column;
+ gap: 8px;
+ padding: max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+ background: var(--ui-bg);
+ overflow: auto;
+ animation: none;
+}
+.atlas-fullscreen .toolbar { flex: 0 0 auto; }
+.atlas-fullscreen .workspace {
+ flex: 1 0 0;
+ min-height: 220px;
+ grid-template-columns: minmax(0,1fr) clamp(256px,32%,440px);
+ grid-template-rows: minmax(0,1fr);
+ margin: 0;
+ gap: 8px;
+ align-items: stretch;
+}
+.atlas-fullscreen .workspace :is(.mapcard,.panel) {
+ position: static;
+ display: flex;
+ flex-direction: column;
+ min-height: 0;
+ max-height: none;
+}
+.atlas-fullscreen :is(.maphead,.mapfoot,.mapnote,.paneltop) { flex: 0 0 auto; }
+.atlas-fullscreen .mapstage { flex: 1 1 0; min-height: 0; }
+.atlas-fullscreen :is(#mapwrap,#liveMap,#map) { width: 100%; height: 100%; }
+.atlas-fullscreen .mapnote { max-height: 4.5em; overflow: auto; }
+.atlas-fullscreen .panelbody { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.atlas-fullscreen .panel .rows { max-height: none; overflow: visible; }
+.atlas-fullscreen.atlas-detail-hidden .workspace { grid-template-columns: minmax(0,1fr); }
+
+@media (max-width: 690px) {
+ .map-actions button { min-height: 36px; }
+ .dirTools button, button.direction, .direction button { min-height: 40px; }
+ .atlas-fullscreen #mapPage { gap: 4px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+ .atlas-fullscreen .toolbar { padding: 5px 7px; gap: 4px; }
+ .atlas-fullscreen .maphead { padding: 4px 8px; gap: 4px; }
+ .atlas-fullscreen .maphead b { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; }
+ .atlas-fullscreen .map-actions { gap: 4px; }
+ .atlas-fullscreen .map-actions button { padding-inline: 6px; }
+ .atlas-fullscreen .mapfoot { gap: 4px; padding: 3px 7px; min-height: 0; }
+ .atlas-fullscreen .mapnote { padding: 3px 7px; min-height: 0; font-size: 12px; }
+ .atlas-fullscreen .workspace {
+  gap: 4px;
+  min-height: 310px;
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: minmax(0,1fr) 32%;
+ }
+ .atlas-fullscreen .panel { border-radius: 12px 12px 0 0; overflow: hidden; }
+ .atlas-fullscreen .paneltop { min-height: 30px; padding: 7px 12px; }
+ .atlas-fullscreen .panelbody { padding: 8px 12px 14px; }
+ .atlas-fullscreen.atlas-detail-hidden .workspace { grid-template-rows: minmax(0,1fr); }
+}
+@media (max-height: 500px) and (min-width: 540px) and (orientation: landscape) {
+ .atlas-fullscreen .workspace { min-height: 210px; grid-template-columns: minmax(0,1fr) minmax(210px,34%); grid-template-rows: minmax(0,1fr); }
+ .atlas-fullscreen .panel { border-radius: 0; }
+}
+
+.dirTools{justify-content:space-between}.dirTools strong{display:block}
+.locinfo{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;border-top:1px solid var(--ui-line);margin-top:12px;padding-top:8px;color:var(--ui-accent);font-size:13px}.locinfo .back{margin:0}
+
+#access form .remember-choice{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}#access .remember-choice input{width:17px;height:17px;margin:0;accent-color:var(--ui-accent)}
+.credential-actions{display:flex;gap:6px;flex-wrap:wrap}.credential-actions:empty{display:none}
+
+.stop-switch::before{content:"";width:8px;height:8px;border:1.5px solid currentColor;border-radius:50%}.stop-switch[aria-pressed=true]{background:var(--ui-accent-soft);color:var(--ui-accent);border-color:var(--ui-accent)}.stop-switch[aria-pressed=true]::before{background:currentColor}
+.stop-status{padding:5px 16px;border-top:1px solid var(--ui-line);color:var(--ui-muted);font-size:12px;display:flex;align-items:center;gap:8px}.stop-status .back{margin:0}.atlas-fullscreen .stop-status{flex:none}
+@media(max-width:690px){.stop-status{padding:4px 9px}.map-actions .stop-switch{padding-inline:6px}}
+
+.top .brand{color:inherit;text-decoration:none}

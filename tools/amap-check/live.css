@@ -1,0 +1,24 @@
+/* Additions specific to real city searches and provider-owned map tiles. */
+.city{display:flex;align-items:center;padding:0 8px 0 0}.city input{width:6.4em;min-width:0;height:36px;padding:4px 6px;font-weight:700;font-size:14px}
+#kind{height:36px;padding:4px;font-size:14px}.toolbar #searchForm{min-width:min(100%,360px)}.toolbar input#q{flex:1}
+#liveMap{position:relative;isolation:isolate;width:100%;height:clamp(340px,42vw,620px);background:var(--canvas)}
+#liveMap.is-picking .amap-maps{cursor:crosshair!important}.top-actions .access{color:var(--ui-accent);border-color:var(--ui-accent)}
+.topnav button{white-space:nowrap}.paneltop{min-height:42px}.sampleHint{border-top:1px solid var(--ui-line);padding-top:12px;margin-top:14px;display:flex;gap:10px;align-items:center;justify-content:space-between}.sampleHint small{color:var(--ui-muted)}
+.mapnote{min-height:33px}.mapnote strong{color:var(--ui-accent)}.mapwrap .sample-hit{cursor:pointer}.rCard{overflow-wrap:anywhere}.linehead{flex-wrap:wrap}.rnum{white-space:normal}
+.rowbtn>span:nth-child(2){flex:1}.rowbtn small{max-width:55%;text-align:right;overflow-wrap:anywhere}.panel .rows{margin-top:12px}.seqHead{flex-wrap:wrap}.seqStop .seqName{max-inline-size:22em;white-space:normal}.maphead b{overflow-wrap:anywhere}
+#access{padding:22px 24px;max-width:min(435px,92vw);width:100%;box-shadow:0 20px 70px #12271933}#access::backdrop{background:#11261968}
+#access h2{font-size:28px;letter-spacing:-.04em;line-height:1.2;margin:8px 0}#access p,#access small{color:var(--ui-muted)}#access p{font-size:14px;margin:8px 0 15px}#access form{display:grid;gap:12px}
+#access form label{display:grid;gap:4px;font-size:14px;font-weight:650}#access input{height:39px;width:100%;padding:6px 8px}#access small{display:block;font-size:12px;margin-top:14px}
+#access a{color:var(--ui-accent)}.dialoghead{display:flex;justify-content:space-between;align-items:center}#accessStatus:empty{display:none}
+.atlas-pin{position:relative;display:grid;place-items:center;min-width:12px;width:12px;height:12px;border:2px solid var(--ink,var(--ui-accent));border-radius:50%;background:var(--ui-surface);cursor:pointer;color:var(--ui-text);box-sizing:border-box}
+.atlas-pin.current{width:18px;height:18px;border-color:#fff;background:#286348;box-shadow:0 0 0 2px #286348}.atlas-pin.number{width:25px;height:25px;border:2px solid white;background:#286348;color:white;font:700 12px/1 Consolas,monospace;box-shadow:0 1px 5px #18392470}
+.atlas-pin .map-label{position:absolute;left:calc(100% + 3px);top:50%;transform:translateY(-50%);white-space:nowrap;font:600 13px/1.35 "Microsoft YaHei",sans-serif;color:var(--ui-text);background:var(--ui-surface);border:1px solid var(--ui-line);padding:1px 4px;border-radius:2px}.atlas-pin.end .map-label,.atlas-pin.current .map-label{font-size:15px;font-weight:750}
+
+.atlas-badge{color:white;border:1px solid #fff;background:var(--ink);font:700 13px/1.35 "Microsoft YaHei",sans-serif;padding:1px 5px;white-space:nowrap;border-radius:3px;cursor:pointer}
+@media(prefers-reduced-motion:no-preference){html:not([data-reduce=true]) #access[open]{animation:arrive .2s var(--ease)}}
+@media(max-width:690px){.top-actions .access{font-size:12px}.topnav{margin-left:auto}.top{gap:4px}.city input{width:4.7em}.toolbar #searchForm{gap:4px;min-width:0}.city{padding-right:3px}#liveMap{height:clamp(290px,44vh,400px)}.top-actions .btn{min-height:34px}.topnav button{padding:0 3px}.brand{gap:4px}.panel .rows{max-height:330px}}
+@media(max-width:370px){.top{flex-wrap:wrap;height:auto;min-height:52px;padding:5px 0}.topnav{height:40px}.top-actions{margin-left:auto}.topnav button{font-size:12px}}
+
+@media(min-width:691px){.workspace{--atlas-height:clamp(340px,42vw,620px)}.workspace .panel{max-height:calc(var(--atlas-height) + 123px);display:flex;flex-direction:column}.workspace .paneltop{flex:none}.workspace .panelbody{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}.mapcard{position:sticky;top:10px}}
+.atlas-pin.ordinary{width:9px;height:9px}.rCard[aria-pressed=true]:hover .rnum{color:var(--c)}
+.panelbody .sourcehint{font-size:12px;margin:8px 0;color:var(--ui-muted)}

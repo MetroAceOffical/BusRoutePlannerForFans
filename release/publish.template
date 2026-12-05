@@ -1,0 +1,35 @@
+#!/bin/bash
+set -eu
+python3 - <<'PY'
+from pathlib import Path
+from hashlib import sha256
+import os,io,base64,zipfile,shutil,tempfile,json
+site=Path('/srv/bus-display/tools/route-planner')
+assert site.resolve()==site and site.is_dir()
+before=@BEFORE@
+data=base64.b64decode('@ARCHIVE@',validate=True)
+assert sha256(data).hexdigest()=='@HASH@'
+with zipfile.ZipFile(io.BytesIO(data)) as z:
+ names=@NAMES@
+ assert sorted(z.namelist())==sorted(names)
+ for n in names:
+  p=site/n
+  assert p.resolve()==p and (sha256(p.read_bytes()).hexdigest()==before[n] if n in before else not p.exists()),n
+ backup=Path(tempfile.mkdtemp(prefix='before-atlas-explore-',dir='/root'))
+ changed=[]
+ try:
+  for n in names:
+   p=site/n
+   if n in before:shutil.copy2(p,backup/n)
+   with tempfile.NamedTemporaryFile(dir=site,prefix='.atlas-',delete=False) as f:
+    f.write(z.read(n));os.fchmod(f.fileno(),0o644)
+   os.replace(f.name,p);changed.append(n)
+  assert all((site/n).read_bytes()==z.read(n) for n in names)
+ except BaseException:
+  for n in reversed(changed):
+   if n in before:shutil.copy2(backup/n,site/n)
+   else:(site/n).unlink()
+  raise
+ (backup/'before.json').write_text(json.dumps(before))
+ print('PUBLISHED exploration;',len(names),'verified files. BACKUP',backup)
+PY

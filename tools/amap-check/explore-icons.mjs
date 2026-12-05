@@ -1,0 +1,107 @@
+import {esc,lineNumber} from './model.mjs';
+import {rideStopInfo} from './explore-ride-stops.mjs';
+
+// A common 24-unit grid keeps these marks legible in the compact map controls.
+const shapes={
+ edit:'<path d="m14.5 5.5 4 4M4 20l4.7-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/>',
+ walk:'<circle cx="14.5" cy="4" r="2" fill="currentColor" stroke="none"/><path d="m7 13 1.7-4 3.8-1.5 2.4 4.2 3.5 1.6m-6-5.8-1.7 7 3.8 2.7 1.5 4.1m-5.4-6.1-2 3.8-3.1 2"/>',
+ bus:'<rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 7h16M4 13h16M2 8v4m20-4v4M7 19v2m10-2v2"/><circle cx="7.5" cy="16" r="1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="16" r="1" fill="currentColor" stroke="none"/>',
+ metro:'<path d="M6 15V7c0-3.2 2.3-5 6-5s6 1.8 6 5v8c0 1.2-.8 2-2 2H8c-1.2 0-2-.8-2-2ZM6 7h12M6 12h12m-9 5-4 5m10-5 4 5M7 20h10"/><path d="M9.5 14.5h.3m4.4 0h.3"/>',
+ history:'<path d="M3 4v5h5"/><path d="M3.8 8.5a8.5 8.5 0 1 1-.2 6.4M12 7v5l3.5 2.1"/>',
+ origin:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
+ destination:'<path d="M5 21V3m0 1c4-3 8 3 14 0v9c-6 3-10-3-14 0"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+ place:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/>',
+ device:'<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M12 2v3.5m0 13V22M2 12h3.5m13 0H22"/>',
+ check:'<path d="m4 12 5 5L20 6"/>',
+ delete:'<path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/>',
+ back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
+ undo:'<path d="m8 3-5 5 5 5M4 8h9a6 6 0 1 1 0 12h-2"/>',
+ reset:'<path d="M3 4v6h6M3.8 9.5A8.5 8.5 0 1 1 4 16"/>',
+ fit:'<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="2.5"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none"/>',
+ explore:'<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M5 15.5V8a3.5 3.5 0 0 1 7 0v8a3.5 3.5 0 0 0 7 0V8.5"/>',
+ close:'<path d="m5 5 14 14M19 5 5 19"/>',
+ collapse:'<path d="m5 15 7-7 7 7"/>',
+ hint:'<path d="M9 18c0-4-4-4.3-4-9a7 7 0 0 1 14 0c0 4.7-4 5-4 9Zm1 3h4"/>',
+ plus:'<path d="M4 12h16m-8-8v16"/>',
+ minus:'<path d="M4 12h16"/>',
+};
+export function icon(name){
+ if(!Object.hasOwn(shapes,name))return '';
+ return '<svg class="journey-icon" data-icon="'+name+'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+shapes[name]+'</svg>';
+}
+
+export function journeyLegs(legs,locatable=false){
+ const rows=legs.map((leg,index)=>{
+  const mode=leg.type==='walk'?'walk':leg.mode==='metro'?'metro':'bus';
+  const distance=Number.isFinite(leg.distance)&&leg.distance>=0?Math.round(leg.distance)+' 米':'';
+  const from=esc(leg.from?.name||'起点'),to=esc(leg.to?.name||'终点');
+  const straight=mode==='walk'&&leg.distanceBasis==='straight';
+  const symbol='<span class="leg-symbol">'+icon(straight?'destination':mode)+'</span>';
+  if(straight)return '<li class="leg-walk">'+symbol+'<div class="leg-copy"><strong class="leg-title">按半径确认到达 · 直线 '+distance+
+   '</strong><small>'+from+' → '+to+'</small></div></li>';
+  if(mode==='walk')return '<li class="leg-walk">'+symbol+'<div class="leg-copy"><strong class="leg-title">步行 '+(distance||'距离待核实')+
+   '</strong><small><span class="sr">从</span>'+from+'<span aria-hidden="true"> → </span><span class="sr">前往</span>'+to+'</small></div></li>';
+  const {end_stop,stopNames,stopsSource}=rideStopInfo(leg),line=esc(lineNumber(leg.name));
+  const stops=stopNames?'<details class="leg-stops" data-leg-index="'+index+'"><summary>途经站点<span class="sr">（'+line+'）</span>'+
+   (stopsSource==='current'?' <span class="leg-source">按当前线路补全</span>':'')+'</summary><div class="leg-timeline" role="list" aria-label="依次停靠的车站">'+
+   stopNames.map((name,i)=>{
+    const pos=leg.stopLocations?.[i],canLocate=locatable&&Array.isArray(pos)&&pos.length===2&&pos.every(Number.isFinite);
+    const content=canLocate?'<button type="button" class="leg-locate" data-x="locate-leg-'+index+'-stop-'+i+'" title="在地图上定位'+esc(name)+'" aria-label="在地图上定位'+esc(name)+'">'+esc(name)+'</button>':esc(name);
+    return '<div role="listitem">'+(!i?'<b>上车</b> ':i===stopNames.length-1?'<b>下车</b> ':'')+content+'</div>';
+   }).join('')+'</div></details>':
+   '<small class="leg-unavailable">途经站序未记录</small>';
+  return '<li class="leg-ride">'+symbol+'<div class="leg-copy"><div class="leg-heading"><strong class="leg-title"><span class="sr">'+
+   (mode==='metro'?'地铁':'公交')+' </span>'+line+'</strong><span class="leg-direction">'+(end_stop?'往 '+esc(end_stop):'方向未记录')+'</span></div>'+
+   '<div class="leg-endpoint"><b>上车</b>'+from+'</div><div class="leg-endpoint"><b>下车</b>'+to+'</div><div class="leg-facts">'+
+   (stopNames?'<span>到下车还有 '+(stopNames.length-1)+' 站</span>':'')+(distance?'<span class="leg-distance">'+distance+'</span>':'')+'</div>'+stops+'</div></li>';
+ });
+ return '<ol class="journey-legs" role="list">'+rows.join('')+'</ol>';
+}
+
+const actions={
+ 'hist-edit':'edit','edit-history-back':'history',
+ device:'device',pick:'place',start:'explore',finish:'destination',retryfinish:'reset',near:'place',return:'back',
+ undo:'undo',hint:'hint',answer:'explore',closehelp:'collapse',history:'history',
+ 'hist-close':'close','hist-list':'back','hist-use':'explore','hist-clear':'delete','hist-confirm':'delete','hist-cancel':'close',
+ 'hist-tab-origin':'origin','hist-tab-destination':'destination','hist-tab-journeys':'history',
+ 'edit-origin':'origin','edit-destination':'destination',delete:'delete'
+};
+const iconOnlyActions=new Set(['device','undo','closehelp','history','hist-close','hist-list','delete']);
+const buttonBody=(glyph,label,iconOnly)=>glyph+'<span'+(iconOnly?' class="sr"':'')+'>'+esc(label)+'</span>';
+export function actionButton(action,label,css='btn',disabled=false){
+ let name=Object.hasOwn(actions,action)?actions[action]:'';
+ if(!name&&/^recent-/.test(action))name='history';
+ if(!name&&/^place-/.test(action))name='place';
+ const glyph=icon(name),iconOnly=iconOnlyActions.has(action);
+ return '<button type="button" class="'+esc(css)+(glyph?' journey-action':'')+(iconOnly?' journey-icon-only':'')+
+  '" data-x="'+esc(action)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'"'+(disabled?' disabled':'')+'>'+
+  (glyph?buttonBody(glyph,label,iconOnly):esc(label))+'</button>';
+}
+
+const compactIcons=new Set(['info','device','close','search','undo','back','reset','fit','plus','minus','collapse']);
+export function decorateAction(button,name,label,iconOnly=compactIcons.has(name)){
+ const glyph=icon(name);
+ button.setAttribute('aria-label',label);
+ button.setAttribute('title',label);
+ button.classList.toggle('journey-action',!!glyph);
+ button.classList.toggle('journey-icon-only',!!glyph&&iconOnly);
+ if(glyph)button.innerHTML=buttonBody(glyph,label,iconOnly);
+ else button.textContent=label;
+}
+
+export function decorateMapControls(doc){
+ // Fullscreen and exploration toggles already own an SVG and update their
+ // child labels at runtime. Other dynamic text controls retain that ownership.
+ for(const [selector,name] of [
+  ['#navBack','back'],['#navReset','reset'],['#resetZoom','fit'],['#zoomIn','plus'],['#zoomOut','minus'],
+  ['#stopRetry','reset'],['#searchForm > .primary','search'],['#closeAccess','close']
+ ]){
+  const button=doc.querySelector(selector);
+  if(!button)continue;
+  const label=button.getAttribute('aria-label')||button.textContent.trim(),hint=button.getAttribute('title');
+  decorateAction(button,name,label);
+  if(hint)button.setAttribute('title',hint);
+ }
+}

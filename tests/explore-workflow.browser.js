@@ -1,0 +1,74 @@
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s)), tick=()=>new Promise(r=>setTimeout(r,20));
+let step='load';
+const must=(ok,why)=>{if(!ok)throw Error(why)};
+const x=id=>'#explorePanel [data-x="'+id+'"]';
+const interact=async (s,word='')=>{const item=$$(s).find(b=>!b.disabled&&b.textContent.includes(word));must(item,s+' '+word);if(item.click)item.click();else item.dispatchEvent(new MouseEvent('click',{bubbles:true}));await tick()};
+const xp=(id)=>interact(x(id)), line=name=>interact('#exp-lines .rCard',name), stop=name=>interact('#exp-lines .seqJump',name);
+const bubble=label=>interact('.explore-bubble button',label);
+const legCount=()=>$$('.journey-record .journey-legs li').length;
+try{
+ await tick();step='真实地图标记点击范围';
+ const probe=document.createElement('div');probe.className='is-exploring';probe.style='position:fixed;left:12px;top:12px;z-index:99999';
+ probe.innerHTML='<div class="amap-marker" style="position:absolute;width:25px;height:20px"><div class="atlas-pin" style="width:100%;height:100%"></div></div><div class="amap-marker" style="position:absolute;width:25px;height:20px"><div class="atlas-badge" style="transform:translateX(35px);width:25px;height:20px">16</div></div>';
+ document.body.append(probe);must(document.elementFromPoint(20,20)?.classList.contains('atlas-pin'),'线路标签的透明区域不应挡住站点');must(document.elementFromPoint(55,20)?.classList.contains('atlas-badge'),'可见的线路标签仍可点击');probe.remove();
+ step='普通模式';
+ await interact('#panel .rCard','16');await interact('#panel .seqJump','市图书馆');
+ must($('.explore-bubble')?.textContent.includes('到这里去'),'普通站点操作');await bubble('查看详情');must($('#panel h2').textContent==='市图书馆','普通模式经停详情');
+ step='到这里去';await interact('#panel .rCard','16');await interact('#panel .seqJump','东岸码头');await bubble('到这里去');must($('#explorePanel').innerText.includes('东岸码头'),'气泡终点');
+ step='搜索选点';const q=$('#exp-word');q.value='西桥头';q.dispatchEvent(new Event('input',{bubbles:true}));$('#explorePanel [data-form="search"]').requestSubmit();await tick();await xp('place-0');must(!$(x('start')).disabled,'完成起点');
+ await xp('edit-destination');await xp('pick');await interact('#pins [data-station="h"]');must($('#explorePanel').innerText.includes('南湖公园'),'终点可地图选点');
+ step='未揭晓参考路线';await xp('start');must(!$('.journey-answer')&&legCount()===0,'开始时不得显露答案');await xp('station-0');
+ step='地图总览直点下车站';await interact('#pins [data-station="s"]');
+ must($$('.explore-bubble button').some(b=>b.textContent.includes('探索周围')&&!b.disabled),'未预选线路时，确实可达的下车站应允许探索');await bubble('探索周围');must(legCount()===2,'总览直点路线记账');await xp('undo');await xp('station-0');await line('16路');
+ step='站点预览';await stop('梧桐街');await bubble('查看详情');must(legCount()===0&&$('#exp-lines h2').textContent==='梧桐街','查看详情不记账');await line('16路');await stop('滨河广场');must($$('.explore-bubble button').some(b=>b.textContent.includes('探索周围')&&!b.disabled),'详情里点到当前上车站可达的下车站应可继续');await bubble('探索周围');must(legCount()===2,'详情只在确认时记账');await xp('undo');await xp('station-0');await line('16路');
+ step='从详情确认换乘';await stop('滨河广场');await bubble('查看详情');await line('42路');await stop('南湖公园');
+ must(legCount()===0&&$('.explore-bubble button:disabled')?.textContent==='探索周围','不能从详情直接跳到其他线路');await bubble('先到滨河广场换乘');must(legCount()===2,'记录起点步行和16路');must(!$('.explore-bubble'),'已消费的站台操作应关闭');
+ step='提示';await xp('hint');must($('.journey-answer').textContent.includes('提示 1')&&!$('.journey-answer ol'),'轻提示');await xp('answer');must($('.journey-answer .journey-legs'),'按需给出答案');await xp('closehelp');
+ step='第二段';await xp('station-0');await line('42路');await stop('北门');must($('.explore-bubble button:disabled')?.textContent==='探索周围'&&$('.explore-bubble').textContent.includes('上车站之前'),'逆向站应解释原因');await interact('#pins [data-station="h"]');await bubble('探索周围');must(legCount()===4,'确认地图下车站后追加换乘');await xp('finish');must(legCount()===5&&$('#explorePanel').innerText.includes('已抵达终点'),'完成末段');
+ step='已探索地图标注';
+ await interact('#resetZoom');
+ const guide=$('.trail-guide'), cards=()=>Array.from(guide?.querySelectorAll('.trail-card:not([hidden])')||[]);
+ // Overlay geometry is committed during the browser's next rendered frame.
+ const hasTransfer=()=>cards().some(el=>el.dataset.role==='transfer'&&el.textContent.includes('滨河广场')&&el.textContent.includes('16路')&&el.textContent.includes('42路'));
+ for(let n=0;n<80&&!hasTransfer();n++)await tick();
+ must(hasTransfer(),'地图上显示换乘站和前后两条线；可见标注 '+cards().map(el=>el.textContent).join(' / '));
+ must(cards().some(el=>el.textContent.includes('往')&&el.querySelector('[data-icon="bus"]')),'已探索线路应标明乘车方向和交通方式');
+ must(guide.querySelector('.trail-arrow')&&getComputedStyle(guide).pointerEvents==='none','方向箭头沿轨迹且不挡选站');
+ step='新窗口查看历史行程';
+ async function checkRideCard(doc,selector){
+  const cards=Array.from(doc.querySelectorAll(selector+' details'));
+  must(cards.length===2,'每段乘车独立展开，步行保持紧凑');
+  const [first,second]=cards,summary=first.querySelector('summary');
+  must(!first.open&&!second.open&&summary,'默认收起的原生站点列表');
+  const row=first.closest('li').innerText;
+  must(row.includes('东岸码头')&&row.includes('3 站')&&row.includes('上车')&&row.includes('下车')&&!row.includes('分钟'),'卡片标明终点方向和到下车的站数');
+  summary.focus();must(doc.activeElement===summary,'键盘焦点可进入站点展开控件');
+  summary.click();await tick();
+  must(first.open&&!second.open,'展开本段不影响其他线路');
+  const stops=Array.from(first.querySelectorAll('[role="listitem"]'),s=>s.textContent.trim());
+  must(stops.length===4&&stops[0].includes('上车')&&stops[0].includes('西桥头')&&stops[1]==='梧桐街'&&stops[2]==='集市口'&&stops[3].includes('下车')&&stops[3].includes('滨河广场'),'沿实际方向列出上车站至下车站');
+  summary.click();await tick();must(!first.open,'站点列表可重新收起');
+ }
+ await checkRideCard(document,'.journey-record');
+ const frame=document.createElement('iframe');frame.src='/index.html?fresh-history-window';const loaded=new Promise(ok=>frame.addEventListener('load',ok,{once:true}));document.body.append(frame);await loaded;
+ const d=frame.contentDocument,f=(sel)=>d.querySelector(sel),fc=async(sel)=>{const b=f(sel);must(b,'新窗口 '+sel);b.click();await tick()};
+ await fc('#journeyHistoryToggle');must(f('#trip-history-title')?.textContent==='历史记录','独立入口可从普通浏览打开历史');
+ await fc('[data-x^="hist-record-"]');must(f('.trip-archived')?.textContent.includes('已抵达')&&d.querySelectorAll('.trip-archived li').length===5,'刷新后保留五段已完成路线');
+ must(f('#expSampleTrail polyline')&&f('.trail-card[data-role="transfer"]')?.textContent.includes('滨河广场'),'新窗口打开历史自动重绘当次路线及换乘点');
+ await checkRideCard(d,'.trip-archived');
+ await fc('.trip-archived summary');const archivedStop=f('.trip-archived button[data-x="locate-leg-1-stop-1"]');
+ must(archivedStop?.textContent==='梧桐街','途经站可以按真实站序定位');await fc('[data-x="locate-leg-1-stop-1"]');
+ must(f('#expSampleFocus').textContent.includes('梧桐街')&&f('#map').getAttribute('viewBox')!=='0 0 840 485'&&f('.trip-archived details').open,'站名点击保留展开，地图放大并标明站位');
+ await fc('#resetZoom');must(!f('#expSampleFocus').textContent&&f('#map').getAttribute('viewBox')==='0 0 840 485','历史全图恢复行程范围');
+ must(d.querySelectorAll('.trip-archived li svg').length>=5,'每段显示交通方式图标');await fc('[data-x="hist-use"]');must(!f('[data-x="start"]').disabled,'复用两端无需重新搜索');must(!f('.journey-record'),'读历史不会直接开始');
+ await fc('[data-x="edit-origin"]');must(f('[data-x="recent-0"]').textContent.includes('西桥头'),'起点栏有自己的历史');await fc('[data-x="recent-0"]');
+ await fc('[data-x="edit-destination"]');must(f('[data-x="recent-0"]').textContent.includes('南湖公园'),'终点栏有自己的历史');await fc('[data-x="hist-tab-destination"]');
+ await fc('[data-x="hist-place-0"]');must(!f('[data-x="start"]').disabled,'历史地点可选用');frame.remove();
+ step='撤回和退出';await xp('undo');must(legCount()===4,'只撤回最后步行');await xp('undo');must(legCount()===2,'撤回一次换乘');
+ const beforeChoices=$('#expSampleChoices').innerHTML;await interact('#journeyHistoryToggle');await interact('[data-x^="hist-record-"]');must(!$('#expSampleChoices [data-choice]'),'历史地图不应叠加当前候车站位');await xp('hist-close');must($('#expSampleChoices').innerHTML===beforeChoices&&legCount()===2,'关闭历史恢复原探索行程和选站图');
+ await interact('#exploreToggle');must($('#explorePanel').hidden&&!$('#panel').hidden&&!$('.explore-bubble'),'返回普通浏览');
+ await interact('#journeyHistoryToggle');await interact('[data-x^="hist-record-"]');must($('.trip-archived').textContent.includes('未完成')&&$$('.trip-archived li').length===2,'撤回同步到原记录');await xp('hist-list');
+ must($$('[data-x^="hist-record-"]').length===1,'没有重复保存相同行程');await xp('hist-clear');await xp('hist-cancel');must(!!$('[data-x^="hist-record-"]'),'取消清除保留记录');await xp('hist-clear');await xp('hist-confirm');must(!$('.trip-item'),'清空本城市行程');await xp('hist-tab-origin');must(!$('.trip-item'),'清空已选起点');await xp('hist-close');
+ $('#verdict').textContent='PASS';
+}catch(e){$('#verdict').textContent=step+' / '+e.message+' / '+($('#explorePanel .journey-status')?.textContent||'')}
+

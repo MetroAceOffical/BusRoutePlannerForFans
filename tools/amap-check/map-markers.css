@@ -1,0 +1,52 @@
+/* The SDK anchors each custom marker at its top-left corner. Keep the point's
+   centre on that origin even when a zoom change adjusts its diameter. */
+#liveMap .atlas-pin {
+  --diameter: calc(var(--atlas-dot, 9px) + var(--pin-grow, 0px));
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--diameter);
+  height: var(--diameter);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+#liveMap .atlas-pin.current { --pin-grow: 6px; }
+#liveMap .atlas-pin.number { --diameter: 25px; }
+#liveMap .atlas-pin.ambient {
+  border: 2px solid white;
+  background: #12675f;
+  box-shadow: 0 0 0 1px #14554f, 0 1px 3px #143c3b66;
+}
+#liveMap .atlas-pin.ambient:focus-visible {
+  outline: 3px solid #eaa536;
+  outline-offset: 2px;
+}
+#liveMap .atlas-pin.located {
+  border-color: white;
+  background: #a44724;
+  box-shadow: 0 0 0 2px #a44724;
+}
+#liveMap .atlas-pin .map-label {
+  top: 50%;
+  left: 50%;
+  width: max-content;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+  transform: translate(var(--label-x, 0px), var(--label-y, 0px));
+  text-shadow: -1px 0 var(--maplabel), 1px 0 var(--maplabel),
+    0 -1px var(--maplabel), 0 1px var(--maplabel);
+}
+#liveMap .atlas-badge {
+  width: max-content;
+  white-space: nowrap;
+  transform: translate(var(--label-x, 0px), var(--label-y, 0px));
+}
+#liveMap.atlas-zooming :is(.map-label, .atlas-badge) { visibility: hidden; }

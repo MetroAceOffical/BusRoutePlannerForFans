@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/explore-overlay.css">
+<style>
+  #stage { position: relative; width: 360px; height: 260px; border: 0; }
+  .amap-logo { position: absolute; left: 2px; bottom: 2px; width: 60px; height: 16px; }
+</style>
+<div id="stage"><button id="pin">站台</button><span class="amap-logo">高德地图</span></div>
+<output id="result">PENDING</output>
+<script type="module">
+try {
+  const {createExploreOverlay} = await import('/explore-overlay.mjs');
+  const stage = document.querySelector('#stage'), pin = document.querySelector('#pin');
+  // Advance rendering deterministically, including in headless virtual time.
+  let frameId = 0;
+  const callbacks = new Map();
+  window.requestAnimationFrame = fn => (callbacks.set(++frameId,fn),frameId);
+  window.cancelAnimationFrame = id => callbacks.delete(id);
+  const frame = () => {
+    const pending = [...callbacks.values()]; callbacks.clear();
+    for (const fn of pending) fn(performance.now());
+  };
+  let pan = 0;
+  const view = createExploreOverlay({stage, project: p => p[0] < 0 ? null : {x: p[0] + pan, y: p[1]}});
+  function check(truth, why) { if (!truth) throw Error(why) }
+  view.setFog({paths: [[[20,60],[110,60],[-1,0],[250,60],[310,60]]], points: [[80,160]]});
+  frame();
+  const canvas = stage.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const alpha = (x,y) => ctx.getImageData(Math.floor(x*canvas.width/stage.clientWidth),
+    Math.floor(y*canvas.height/stage.clientHeight),1,1).data[3];
+  const grey = alpha(200,180);
+  check(grey > 0 && grey < 255, 'unexplored streets should have translucent fog');
+  check(alpha(50,60) === 0 && alpha(80,160) === 0, 'walked path and known station should be clear');
+  check(alpha(180,60) === grey, 'an unprojectable vertex must interrupt a corridor');
+  check(alpha(16,250) === 0, 'provider attribution must stay clear');
+  check(getComputedStyle(canvas).pointerEvents === 'none', 'fog must allow map interactions');
+  pan = 70; view.refresh(); frame();
+  check(alpha(80,160) === grey && alpha(150,160) === 0, 'fog must follow the map on pan');
+  pan = 0; pin.focus(); let selected = '';
+  view.openBubble({point:[4,2],title:'市图书馆 <北门>',actions:[
+    {label:'加入探索',onClick:()=>{selected='join'}},
+    {label:'查看线路',disabled:true,onClick:()=>{selected='blocked'}}]});
+  frame();
+  const dialog = stage.querySelector('[role="dialog"]'), rect = stage.getBoundingClientRect(), b = dialog.getBoundingClientRect();
+  check(b.left >= rect.left && b.top >= rect.top && b.right <= rect.right && b.bottom <= rect.bottom,
+    'station near top-left edge must have an on-screen bubble');
+  const named = dialog.getAttribute('aria-label') || document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent;
+  check(named === '市图书馆 <北门>', 'bubble needs a plain-text accessible station name');
+  const buttons = [...dialog.querySelectorAll('button')];
+  const join = buttons.find(el=>el.textContent.includes('加入探索')), info = buttons.find(el=>el.textContent.includes('查看线路'));
+  check(dialog.contains(document.activeElement), 'keyboard focus should enter the popup');
+  check(info.disabled, 'unavailable station action must be disabled');
+  info.click(); check(selected === '', 'disabled action fired');
+  join.click(); check(selected === 'join', 'enabled station action did not fire');
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}));
+  check(!dialog.isConnected || dialog.hidden, 'Escape must close the station bubble');
+  check(document.activeElement === pin, 'Escape must restore focus to the trigger');
+  stage.style.width = '220px'; stage.style.height = '160px';
+  view.openBubble({point:[10,143],title:'南岸口',actions:[{label:'查看站台',onClick:()=>{}}]});
+  view.refresh(); frame();
+  const second = stage.querySelector('[role="dialog"]'), small = stage.getBoundingClientRect();
+  const card = second.getBoundingClientRect(), credit = stage.querySelector('.amap-logo').getBoundingClientRect();
+  check(card.left >= small.left && card.top >= small.top && card.right <= small.right && card.bottom <= small.bottom,
+    'popup should remain on a narrower stage');
+  check(card.right <= credit.left || card.left >= credit.right || card.bottom <= credit.top || card.top >= credit.bottom,
+    'station bubble should not cover map attribution');
+  check(canvas.width === stage.clientWidth * Math.min(devicePixelRatio,2), 'resize must update the backing store');
+  pan = 250; view.refresh(); frame(); check(second.hidden, 'off-screen station should hide its bubble');
+  pan = 0; view.refresh(); frame(); check(!second.hidden, 'visible station should get its bubble back');
+  second.querySelector('button[aria-label]').click();
+  check(!second.isConnected || second.hidden, 'close button should dismiss the bubble');
+  view.clearFog(); frame();
+  check(!canvas.isConnected || canvas.hidden || alpha(180,60) === 0, 'leaving exploration must clear fog');
+  view.destroy(); check(!stage.querySelector('canvas,[role="dialog"]'), 'destroy must remove owned layers');
+  document.querySelector('#result').textContent = 'PASS';
+} catch(error) { document.querySelector('#result').textContent = 'FAIL ' + error.stack }
+</script>
