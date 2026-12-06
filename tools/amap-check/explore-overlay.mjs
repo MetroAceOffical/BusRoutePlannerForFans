@@ -107,7 +107,7 @@ export function createExploreOverlay({stage,project,decorateAction,paintGuides,h
     }
     drawFog(stage.clientWidth,stage.clientHeight,protectedRects);
     placeBubble(stage.clientWidth,stage.clientHeight,protectedRects);
-    paintGuides?.(stage.clientWidth,stage.clientHeight,protectedRects);
+    paintGuides?.(stage.clientWidth,stage.clientHeight,protectedRects,popup?.el.hidden===false?popup.point:null);
   }
 
   function refresh() {
@@ -129,6 +129,7 @@ export function createExploreOverlay({stage,project,decorateAction,paintGuides,h
     popup = null;
     el.remove();
     if (restore && trigger?.isConnected) trigger.focus?.({preventScroll:true});
+    refresh();
   }
 
   function openBubble({point,title,description,actions}) {

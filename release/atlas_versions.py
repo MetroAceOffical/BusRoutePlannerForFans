@@ -30,12 +30,22 @@ for name in [
  'metro-transfers.js','scene.js','stop-layer.js','workspace.css',
 ]:
  VERSIONS[name]='mapedit3'
-RELEASE='mapedit4'
 for name in [
  'atlas.js','detail.js','explore-demo.js','explore-geometry.js','explore-guides.js',
  'explore-history-stops.js','explore-history-view.js','explore-history.js','explore-icons.js',
  'explore-map.js','explore-model.js','explore-replay.js','explore-resume.js','explore-services.js',
  'explore-stop.js','explore.js','metro-transfers.js','my-location.js','scene.js','stop-layer.js',
+]:
+ VERSIONS[name]='mapedit4'
+RELEASE='mapedit5'
+for name in [
+ 'atlas.js','city-picker.js','detail.js','explore-demo.js','explore-file.js','explore-geometry.js',
+ 'explore-guides.js','explore-history-stops.js','explore-history-view.js','explore-history.js',
+ 'explore-icons.css','explore-icons.js','explore-image.js','explore-map.js','explore-model.js',
+ 'explore-overlay.css','explore-overlay.js','explore-replay.js','explore-resume.js',
+ 'explore-ride-stops.js','explore-services.js','explore-share.js','explore-stop.js','explore-trail.js',
+ 'explore.css','explore.js','map-markers.css','metro-transfers.js','my-location.js','scene.js',
+ 'stop-layer.js','vendor/html2canvas-1.4.1.min.js',
 ]:
  VERSIONS[name]=RELEASE
 def versioned(source):

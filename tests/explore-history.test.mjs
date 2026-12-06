@@ -43,13 +43,15 @@ test('same-name map pins at different coordinates remain separate choices',()=>{
  for(const location of [a.location,b.location])h.rememberPlace(here,'origin',{name:'地图选点',location});
  assert.deepEqual(h.places(here,'origin').map(p=>p.location),[[116.4,39.91],[116.38,39.9]]);
 });
-test('a journey keeps the two endpoint cities in one local history record',()=>{
+test('a journey is listed in its two endpoint cities, independently of the selected map city',()=>{
  const {h}=fixture(),origin={...a,cityName:'上海市'},destination={...b,cityName:'南京市'};
  assert.ok(h.saveJourney(here,'cross-city',startJourney(origin,destination,200)));
- const [record]=h.journeys(here);
+ const [record]=h.journeys(away);
  assert.equal(record.origin.cityName,'上海市');
  assert.equal(record.destination.cityName,'南京市');
- assert.equal(h.places(here,'origin')[0].cityName,'上海市');
+ assert.deepEqual(h.journeys(here),[]);
+ assert.deepEqual(h.journeys({demo:false,city:'南京市'}),[record]);
+ assert.equal(h.places(away,'origin')[0].cityName,'上海市');
 });
 test('saved snapshots follow start, ride, finish and undo without duplicating a journey',async()=>{
  const {h,store}=fixture(),s=createDemoServices(),from=demoStop('w'),to=demoStop('s');

@@ -50,6 +50,16 @@ test('a walk must have a verified nonnegative length within radius and cannot te
  assert.throws(()=>finishJourney(j,{distance:100}));
  assert.equal(commitRide(j,{...choice,walk:{distance:200}}).anchor.id,'D');
 });
+test('straight radius permits an explicitly marked transfer without inventing a walking path',()=>{
+ const chord=distanceM(origin.location,board.location),estimate={distance:chord,distanceBasis:'straight',path:[origin.location,board.location]};
+ assert.throws(()=>commitRide(startJourney(origin,goal,60),{...choice,walk:estimate}));
+ assert.throws(()=>commitRide(startJourney(origin,goal,50,'straight'),{...choice,walk:estimate}));
+ assert.throws(()=>commitRide(startJourney(origin,goal,60,'straight'),{...choice,walk:{...estimate,distance:0}}));
+ const saved=commitRide(startJourney(origin,goal,60,'straight'),{...choice,walk:estimate});
+ assert.equal(saved.legs[0].distanceBasis,'straight');
+ assert.equal(saved.legs[0].distance,chord);
+ assert.deepEqual(saved.legs[0].path,[]);
+});
 test('a repeated loop station name is matched at the selected downstream occurrence',()=>{
  const island=place('I',0.001),detour=place('J',0.002),home=place('K',0.003);
  const path=[origin,island,detour,island,home].map(p=>p.location);

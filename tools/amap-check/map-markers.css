@@ -26,6 +26,10 @@
 }
 #liveMap .atlas-pin.current { --pin-grow: 6px; }
 #liveMap .atlas-pin.number { --diameter: 25px; }
+#liveMap .atlas-pin.number:focus-visible {
+  outline: 2px solid var(--ui-text);
+  outline-offset: 2px;
+}
 #liveMap .atlas-pin.ambient {
   border: 2px solid white;
   background: #12675f;

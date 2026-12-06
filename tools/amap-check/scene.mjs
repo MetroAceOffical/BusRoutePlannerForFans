@@ -206,7 +206,16 @@ export function liveScene(A,map,{onRoute,onStop,onAmbient=onStop,onTransfer,tran
   if(center){bounds.push(add(new A.Circle({center:sdkPosition(center),radius,strokeColor:'#286348',strokeWeight:2,fillColor:'#40845f',fillOpacity:.12,bubble:true})));
    const m=mark(center,dot('current','选点中心'),null,95);if(m)choicePins.push({m,radius:12})}
   items.forEach((h,i)=>{const p=h.item.location||h.item.path?.[0];if(!point(p))return;
-   const el=dot('number',h.item.name);el.textContent=i+1;const m=mark(p,el,()=>act(i),150);bounds.push(m);choicePins.push({m,radius:14})
+   const activate=()=>act(i),el=dot('number',h.item.name);
+   el.textContent=String(i+1);
+   const label=['选择 '+h.item.name,'第 '+(i+1)+' 项',h.item.directionLabel].filter(Boolean).join(' · ');
+   el.tabIndex=0;el.setAttribute('role','button');el.setAttribute('aria-label',label);el.title=label;
+   el.addEventListener('keydown',ev=>{
+    if(ev.key!=='Enter'&&ev.key!==' ')return;
+    ev.preventDefault();ev.stopPropagation();if(!ev.repeat)activate();
+   });
+   const m=mark(p,el,activate,150);
+   bounds.push(m);choicePins.push({m,radius:14});
   });fit();
  }
  function addPin(s,ids,ends,current=false,temporary=false){

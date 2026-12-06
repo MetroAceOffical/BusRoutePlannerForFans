@@ -75,6 +75,22 @@ test('numbered and route pins take the exact point while other ambient platforms
  scene.setAmbient([]);flush();assert.deepEqual(state.layers,[]);
 });
 
+test('station and place choices use the same numbered map markers and remain selectable',t=>{
+ const {scene,state,elements,flush}=world(t);
+ const a={...stops[0],mode:'bus',directionLabel:'往东门'};
+ const b={...stops[1],mode:'bus',directionLabel:'往广场'};
+ const c={...stops[2],name:'公园'};
+ const selected=[];
+ scene.choices([{item:a},{item:b},{kind:'place',item:c}],i=>selected.push(i));
+ flush();
+ const markers=elements('number');
+ assert.deepEqual(markers.map(m=>m.textContent),['1','2','3']);
+ assert.match(markers[0]['aria-label'],/西站.*往东门/);
+ state.layers[0].events.click();
+ markers[0].onkeydown({key:'Enter',preventDefault(){},stopPropagation(){}});
+ assert.deepEqual(selected,[0,0]);
+});
+
 test('ambient clicks resolve the currently displayed platform and picking mode once without map bubbling',t=>{
  const clicks=[],{scene,flush,state}=world(t,{onAmbient:(s,picking)=>clicks.push([s,picking])});
  const s={...stops[0],coincident:[stops[0],{...stops[0],id:'second'}]};

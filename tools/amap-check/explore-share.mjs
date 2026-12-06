@@ -5,7 +5,7 @@ const plain=value=>String(value??'').replace(/\s+/g,' ').trim();
 
 export function journeyShareText(journey,city){
  const steps=[];
- for(const leg of journey.legs){
+ for(const [index,leg] of journey.legs.entries()){
   const from=plain(leg.from.name),to=plain(leg.to.name);
   if(leg.type==='ride'){
    const {end_stop,stopNames}=rideStopInfo(leg);
@@ -14,7 +14,9 @@ export function journeyShareText(journey,city){
    const count=stopNames?'，乘坐 '+(stopNames.length-1)+' 站':'';
    steps.push('在'+from+'上车，乘'+(name.startsWith(mode)?name:mode+' '+name)+heading+count+'，在'+to+'下车。');
   }else if(leg.distanceBasis==='straight'){
-   steps.push(from+'距终点'+to+'直线 '+Math.round(leg.distance)+' 米，已按半径确认到达。');
+   const distance=Math.round(leg.distance)+' 米';
+   steps.push(index===journey.legs.length-1&&journey.complete?
+    from+'距终点'+to+'直线 '+distance+'，已按半径确认到达。':from+'至'+to+'，直线估算 '+distance+'。');
   }else if(leg.distance>0){
    steps.push('从'+from+'步行 '+Math.round(leg.distance)+' 米至'+to+'。');
   }

@@ -8,6 +8,7 @@ root=Path(__file__).resolve().parent
 app=root.parent/'tools/amap-check'
 site=root.parents[1]/'BusDisplaySimulator/tools/route-planner'
 work=root/'work'/RELEASE
+vendored_assets=('vendor/html2canvas-1.4.1.min.js','vendor/html2canvas-LICENSE.txt')
 def sha(b):return sha256(b).hexdigest()
 def get(n):
  with urlopen(Request('https://metroace.cn/tools/route-planner/'+n+'?release='+RELEASE,headers={'Cache-Control':'no-cache'}),timeout=20) as r:return r.read()
@@ -15,8 +16,12 @@ def build():
  if (work/'manifest.json').exists():
   raise SystemExit('Choose a new RELEASE to preserve the previous batch.')
  files={}
- for p in sorted(app.glob('*.css'))+sorted(app.glob('*.mjs'))+[app/'index.html']:
-  name=p.name.replace('.mjs','.js')
+ sources=sorted(app.glob('*.css'))+sorted(app.glob('*.mjs'))+[app/name for name in vendored_assets]+[app/'index.html']
+ for p in sources:
+  name=p.relative_to(app).as_posix().replace('.mjs','.js')
+  if name in vendored_assets:
+   files[name]=p.read_bytes()
+   continue
   body=p.read_text('utf8').replace(".mjs'",".js'").replace('./atlas.mjs"','./atlas.js"').replace('./brand/metroace-avatar.jpg','/assets/metroace-avatar.jpg').replace('./brand/showcase-theme.js','/src/showcase-theme.js?v=1')
   body=versioned(body)
   assert not re.search(r'\b[0-9a-fA-F]{32}\b',body),name
@@ -26,7 +31,8 @@ def build():
  before={n:sha((site/n).read_bytes()) for n in files if (site/n).exists()}
  for n,d in before.items():assert sha(get(n))==d,('Unexpected production contents',n)
  work.mkdir(parents=True,exist_ok=True)
- for n,b in files.items():(work/n).write_bytes(b)
+ for n,b in files.items():
+  p=work/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
  out=io.BytesIO()
  with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
   for n,b in files.items():z.writestr(n,b)
@@ -45,7 +51,8 @@ def sync():
   print('Local public site mirror already matches this batch.');return
  for n,d in m['after'].items():
   p=site/n;b=(work/n).read_bytes();assert sha(b)==d and (not p.exists() or sha(p.read_bytes()) in (m['before'].get(n),d)),n
- for n in m['after']:(site/n).write_bytes((work/n).read_bytes())
+ for n in m['after']:
+  p=site/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes((work/n).read_bytes())
  print('Synchronized local public site mirror.')
 if __name__=='__main__':
  {'build':build,'verify':verify,'sync':sync}[sys.argv[1]]()

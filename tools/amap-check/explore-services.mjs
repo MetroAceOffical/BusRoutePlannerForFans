@@ -145,8 +145,8 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
  },current);
  // Pagination normally coalesces records by ID. For directional lines an
  // absent or reused ID must not hide a conflicting platform or branch.
- function byLineName(c,name){
-  return cached(c,'lineName',name,async()=>{
+ function byLineName(c,name,load=cached){
+  return load(c,'lineName',name,async()=>{
    const rows=await pages('LineSearch',{city:c,extensions:'all'},'search',[name],r=>Array.isArray(r.lineInfo)?r.lineInfo.map(l=>({
     id:JSON.stringify([l?.id,l?.name,l?.type,l?.start_stop,l?.end_stop,
      l?.via_stops?.map?.(s=>[s?.name,xy(s?.location)]),pathOf(l?.path)]),line:l
@@ -154,13 +154,15 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
    return rows.map(r=>r.line).filter(Boolean);
   });
  }
- async function search(input){
+ async function search(input,{city:preferredCity,limit=false}={}){
   const word=text(input);if(!word)return [];
-  const r=await query('PlaceSearch',{city:chosenCity(),citylimit:false,pageSize:25,extensions:'all'},'search',word);
+  const scope=text(preferredCity)||chosenCity();
+  const r=await query('PlaceSearch',{city:scope,citylimit:limit,pageSize:25,extensions:'all'},'search',word);
   if(r===null)return [];
   if(!Array.isArray(r.poiList?.pois))throw Error('高德未返回可读取的地点。');
   return r.poiList.pois.flatMap(p=>{
-   const item=place(p);if(!item)return [];
+   const item=place(p);if(!item||limit&&item.cityName&&shortCity(item.cityName)!==shortCity(scope))return [];
+   if(limit&&!item.cityName)item.cityName=scope;
    return [text(p.address)?{...item,address:text(p.address)}:item];
   });
  }
@@ -207,59 +209,117 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
    return [{...item,name:stopName(item.name),mode,distance,address:text(p.address),buslines:stationLines(p)}];
   }).sort((a,b)=>a.distance-b.distance);
  }
- async function candidates(stop,includePeers=false){
+ function lineMode(l,modeHint){
+  if(l.mode==='metro'||l.mode==='bus')return l.mode;
+  const rail=/地铁|轨道交通|轻轨|磁[浮悬]|SUBWAY|METRO/i,base=lineNumber(l.name);
+  return (text(l.type)?rail.test(l.type):rail.test(base)||modeHint==='metro'&&/号线/.test(base))?'metro':'bus';
+ }
+ async function candidates(stop,{includePeers=false,known=[],onKnown,current=()=>true,retry=false,details=false}={}){
   input(stop);
   const s=place(stop);if(!s)throw Error('未获取到有效站点。');
-  const c=await cityFor(s);
-  const name=stopName(s.name),opts={city:c,extensions:'all'};
-  const known=stationLines(stop);
-  if(!known.length||includePeers){
-   try{
-    const rows=await cached(c,'station',name,()=>pages('StationSearch',{city:c},'search',[name],r=>r.stationInfo));
-    // Station records only supply route IDs. The stop sequence confirms the platform.
-    for(const row of rows)if(stopName(row?.name)===name&&xy(row)&&apart(s.location,xy(row))<=350)known.push(...stationLines(row));
-   }catch(e){if(!known.length)throw e}
-  }
+  const modeHint=stop.mode||stationMode(stop)||(/[（(]地铁站[）)]$/.test(s.name)?'metro':'');
+  const hintsFromStop=stationLines(stop),name=stopName(s.name);
+  const candidatesById=new Map(hintsFromStop.map(l=>[String(l.id),l]));
   const result=new Map();
-  function include(l,fromName=false){
-   if(!l?.id||!l.name||!Array.isArray(l.via_stops)||l.via_stops.length<2||result.has(l.id))return;
-   const stops=l.via_stops.map(p=>place(p));
+  let issue='',indexMatched=false;
+  function include(l){
+   if(!l?.id||!l.name||!Array.isArray(l.via_stops)||l.via_stops.length<2||result.has(String(l.id)))return;
+   const stops=l.via_stops.map(p=>place(p)||(details&&text(p?.name)?{name:p.name,location:null}:null));
    if(stops.some(p=>!p))return;
-   const base=lineNumber(l.name),railType=/地铁|轨道交通|轻轨|磁[浮悬]|SUBWAY|METRO/i;
-   const rail=text(l.type)?railType.test(l.type):railType.test(base)||stop.mode==='metro'&&/号线/.test(base);
-   const mode=rail?'metro':'bus';
-   if(stop.mode&&stop.mode!==mode)return;
-   if(fromName)remember(JSON.stringify([c,'line',l.id]),Promise.resolve({lineInfo:[l]}));
-   result.set(l.id,{...l,mode,via_stops:stops,path:pathOf(l.path),
+   const mode=lineMode(l,modeHint);
+   if(modeHint&&modeHint!==mode)return;
+   result.set(String(l.id),{...l,mode,via_stops:stops,path:pathOf(l.path),
     start_stop:text(l.start_stop)||stops[0].name,end_stop:text(l.end_stop)||stops.at(-1).name});
   }
-  const ids=new Set(known.map(l=>l.id));
-  for(const id of ids){
-   const r=await cached(c,'line',id,()=>query('LineSearch',opts,'searchById',id));
-   for(const l of r?.lineInfo||[])if(String(l.id)===String(id))include(l);
+  for(const l of known)include(l);
+  if(onKnown)onKnown(detailMatches(s,[...result.values()],modeHint,true));
+  const cityName=(await resolvePlace(s)).cityName,c=cityName||chosenCity(),opts={city:c,extensions:'all'};
+  const load=(scope,kind,key,fetch)=>retry?remember(JSON.stringify([scope,kind,key]),fetch()):cached(scope,kind,key,fetch);
+  async function recover(load){
+   if(!current())return null;
+   try{return await load()}catch(e){issue ||= e?.message||'查询失败';return null}
+  }
+  function collect(rows,limit){
+   for(const row of rows||[]){
+    const pos=xy(row);
+    if(stopName(row?.name)!==name||!pos||apart(s.location,pos)>limit)continue;
+    for(const l of stationLines(row))if(!candidatesById.has(String(l.id)))candidatesById.set(String(l.id),l);
+   }
+  }
+  if(!candidatesById.size||includePeers||details){
+   const rows=await recover(()=>load(c,'station',name,()=>pages('StationSearch',{city:c},'search',[name],r=>r.stationInfo)));
+   indexMatched=!!rows?.some(row=>stationLines(row).length&&stopName(row?.name)===name&&xy(row)&&apart(s.location,xy(row))<=350);
+   collect(rows,350);
+  }
+  let nearby=[];
+  if(details&&!indexMatched){
+   const r=await recover(()=>query('PlaceSearch',{city:c,citylimit:true,type:'150700|150500',pageSize:25,extensions:'all'},'searchNearBy','',coord(s.location),150));
+   const pois=r?.poiList?.pois;
+   nearby=(Array.isArray(pois)?pois:[]).filter(p=>stationMode(p)&&(!modeHint||stationMode(p)===modeHint)&&
+    stopName(p?.name)===name&&xy(p)&&apart(s.location,xy(p))<=150);
+   collect(nearby,150);
+  }
+  for(const [key,{id}] of candidatesById){
+   if(!current())break;
+   if(result.has(key))continue;
+   const r=await recover(()=>load(c,'line',id,()=>query('LineSearch',opts,'searchById',id)));
+   const matches=Array.isArray(r?.lineInfo)?r.lineInfo.filter(l=>String(l.id)===key):[];
+   if(!matches.length&&details)issue ||= '部分线路方向暂未查到。';
+   for(const l of matches)include(l);
   }
   // PlaceSearch sometimes supplies route labels only in the POI address.
-  const hints=[...lineHints(stop),...lineHints({buslines:known}),...String(stop.address||'').split(/[;；、|]/).map(x=>x.trim())
-   .filter(x=>/^(?:地铁|轨道交通|轻轨)?[0-9A-Za-z一二三四五六七八九十]+号线(?:支线)?$|^(?:地铁|轨道交通|轻轨)[\u3400-\u9fffA-Za-z0-9]{1,18}线$/.test(x))];
+  const hints=[...lineHints({buslines:[...candidatesById.values()]}),...[stop,...nearby].flatMap(p=>[...lineHints({...p,buslines:stationLines(p)}),
+   ...String(p.address||'').split(/[;；、|]/).map(x=>x.trim()).filter(x=>/^(?:地铁|轨道交通|轻轨)?[0-9A-Za-z一二三四五六七八九十]+号线(?:支线)?$|^(?:地铁|轨道交通|轻轨)[\u3400-\u9fffA-Za-z0-9]{1,18}线$/.test(x))])];
   const bases=[...result.values()].map(l=>lineNumber(l.name));
   if(includePeers)hints.push(...bases);
-  for(const hint of new Set(hints))if((includePeers||stop.feature!=='platform')&&bases.filter(n=>n===hint).length<2){
-   let values;
-   try{values=await byLineName(c,hint)}catch(e){if(!includePeers)throw e;continue}
+  for(const hint of new Set(hints))if(current()&&(details||includePeers||stop.feature!=='platform')&&bases.filter(n=>n===hint).length<2){
+   const values=await recover(()=>byLineName(c,hint,load));
    // The station coordinate, route identity and mode must all match.
    const railAlias=v=>v.replace(/^(地铁|轨道交通|轻轨)/,'');
-   for(const l of values)if(lineNumber(l.name)===hint||stop.mode==='metro'&&railAlias(lineNumber(l.name))===railAlias(hint))include(l,true);
+   for(const l of values||[])if(lineNumber(l.name)===hint||modeHint==='metro'&&railAlias(lineNumber(l.name))===railAlias(hint)){
+    include(l);
+    if(result.has(String(l.id)))remember(JSON.stringify([c,'line',l.id]),Promise.resolve({lineInfo:[l]}));
+   }
   }
-  return [...result.values()];
+  if(!details&&issue&&!result.size)throw Error(issue);
+  return {routes:[...result.values()],indexMatched,issue,modeHint,cityName};
+ }
+ function detailMatches(stop,routes,mode,physical){
+  const exact=routes.flatMap(l=>{
+   const i=directionStopIndex(stop,l);
+   return i<0?[]:[{...l,boardIndex:i,boardable:i<l.via_stops.length-1}];
+  });
+  const nearby=(line,limit)=>{
+   const i=directionStopIndex(stop,line,{allowOtherPlatform:true});
+   return i>=0&&apart(stop.location,line.via_stops[i].location)<=limit?i:-1;
+  };
+  const others=routes.flatMap(l=>{
+   if(exact.some(row=>row.id===l.id)||l.mode==='metro'&&exact.length&&!exact.some(row=>row.mode==='metro')||
+    l.mode!=='metro'&&(physical||exact.length))return [];
+   const i=nearby(l,l.mode==='metro'?350:200);
+   return i<0?[]:[{...l,boardIndex:i,boardable:i<l.via_stops.length-1}];
+  });
+  const rail=others.filter(l=>l.mode==='metro');
+  if(mode==='metro'||others.length===rail.length)return [...exact,...rail];
+  if(rail.length)return exact;
+  // An aggregate POI without a precise match may be used only when one actual platform is unambiguous.
+  const positions=others.map(l=>l.via_stops[l.boardIndex].location);
+  return positions.every(p=>apart(positions[0],p)<=1)?others:exact;
+ }
+ async function stationDetails(stop,options={}){
+  const {routes,indexMatched,issue,modeHint,cityName}=await candidates(stop,{...options,details:true});
+  const lines=detailMatches(place(stop),routes,modeHint,stop.physical||stop.feature==='platform');
+  const reason=issue?'高德查询未完成 · '+issue:!indexMatched?'站台索引未返回可核对的线路。':!lines.length?'未找到与此站位匹配的线路。':'';
+  return {lines,partial:!!reason,reason,cityName};
  }
  async function lines(stop){
-  return (await candidates(stop)).flatMap(l=>{
+  return (await candidates(stop)).routes.flatMap(l=>{
    const boardIndex=directionStopIndex(stop,l);
    return boardIndex<0?[]:[{...l,boardIndex,boardable:boardIndex<l.via_stops.length-1}];
   });
  }
  async function boardingLines(stop){
-  const groups=groupRoutes(await candidates(stop,true));
+  const groups=groupRoutes((await candidates(stop,{includePeers:true})).routes);
   return groups.flatMap(({directions})=>{
    const exact=directions.filter(l=>directionStopIndex(stop,l)>=0);
    if(!exact.length)return [];
@@ -274,7 +334,7 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
  }
  async function metroStationLines(stop){
   const pos=input(stop),name=stopName(stop.name);
-  return (await candidates(stop)).filter(l=>l.mode==='metro'&&l.via_stops.some(p=>
+  return (await candidates(stop)).routes.filter(l=>l.mode==='metro'&&l.via_stops.some(p=>
    stopName(p.name)===name&&apart(pos,p.location)<=350));
  }
  async function platforms(stop,anchor,radius){
@@ -282,7 +342,7 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
   if(!Number.isInteger(radius)||radius<1||radius>50000)throw Error('站点半径应为 1 至 50000 米。');
   // A POI can represent a whole station or both sides of a road. Surface each
   // real position independently and let the user pick its direction.
-  for(const l of await candidates(stop))for(const [i,p] of l.via_stops.entries()){
+  for(const l of (await candidates(stop)).routes)for(const [i,p] of l.via_stops.entries()){
    if(stopName(p.name)!==name||apart(poi,p.location)>(l.mode==='metro'?350:200))continue;
    const distance=apart(center,p.location);if(distance>radius)continue;
    const key=JSON.stringify([l.mode,...p.location]);
@@ -339,5 +399,5 @@ export function createExploreServices(A,{city,lookupCity,lookupCities}){
    }:{})};
   }),geometry);
  }
- return {search,near,lines,boardingLines,metroStationLines,platforms,walk,plan,resolvePlace,historyStops:ride=>historyDetail(ride,false),historyRide:ride=>historyDetail(ride,true)};
+ return {search,near,lines,boardingLines,stationDetails,metroStationLines,platforms,walk,plan,resolvePlace,historyStops:ride=>historyDetail(ride,false),historyRide:ride=>historyDetail(ride,true)};
 }

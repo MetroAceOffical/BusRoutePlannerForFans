@@ -19,11 +19,12 @@ function place(input){
 function pathCopy(points){
  return freeze((points||[]).filter(valid).map(p=>freeze(p.slice(0,2))));
 }
-export function startJourney(origin,destination,radius=200){
+export function startJourney(origin,destination,radius=200,radiusMode='walk'){
  if(!Number.isFinite(radius)||radius<=0)throw new Error('请输入有效的步行半径。');
+ if(!['walk','straight'].includes(radiusMode))throw new Error('请选择有效的距离模式。');
  if(!!origin?.demo!==!!destination?.demo)throw new Error('示例地点不能与真实地点混用。');
  const start=place(origin);
- return freeze({origin:start,destination:place(destination),anchor:start,radius,legs:freeze([]),turns:freeze([]),complete:false});
+ return freeze({origin:start,destination:place(destination),anchor:start,radius,radiusMode,legs:freeze([]),turns:freeze([]),complete:false});
 }
 function validWalkDistance(d,chord,radius){
  return Number.isFinite(d)&&d>=0&&d<=radius&&chord<=radius+1&&d+2>=chord;
@@ -32,6 +33,9 @@ function walkLeg(j,to,walk){
  if(j.complete)throw new Error('行程已经结束。');
  if(!!j.anchor.demo!==!!to.demo)throw new Error('示例地点不能与真实地点混用。');
  const d=walk?.distance,chord=distanceM(j.anchor.location,to.location);
+ if(walk?.distanceBasis==='straight'&&j.radiusMode==='straight'&&chord<=j.radius&&Math.abs(d-chord)<=1){
+  return freeze({type:'walk',from:j.anchor,to,distance:chord,distanceBasis:'straight',path:freeze([])});
+ }
  if(walk?.distanceBasis==='straight'||!validWalkDistance(d,chord,j.radius))
   throw new Error('未能核实半径内的步行路线。');
  return freeze({type:'walk',from:j.anchor,to,distance:d,path:pathCopy(walk.path)});

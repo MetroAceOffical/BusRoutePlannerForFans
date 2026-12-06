@@ -1,13 +1,18 @@
 import {rideStopInfo} from './explore-ride-stops.mjs';
 import {isPoint,legGeometry} from './explore-geometry.mjs';
 import {distanceM} from './explore-model.mjs';
+import {findCity,shortCity} from './city-picker.mjs';
 
 const prefix='metroace.bus-atlas.explore-history.v1.';
+const cityPrefix=prefix+'city.', portableKey=prefix+'portable';
 const maxPlaces=8,maxJourneys=12,maxLegs=200,maxMetadata=240_000,maxChars=1_200_000;
+const maxPortableJourneys=300;
 const roles=['origin','destination'];
 const text=(s,n=100)=>typeof s==='string'?s.trim().slice(0,n):'';
 const validId=s=>typeof s==='string'&&/^[\w-]{1,80}$/.test(s);
 const empty=()=>({origin:[],destination:[],journeys:[]});
+const cityName=s=>findCity(text(s,64))?.city||text(s,64);
+const sameCity=(a,b)=>!!a&&shortCity(a)===shortCity(b);
 function keyFor(scope){
  if(scope?.demo===true)return prefix+'demo';
  const city=scope?.city;
@@ -57,7 +62,10 @@ function snapshot(id,time,j,scope){
  if(!origin||!destination||!inScope(j,scope))return null;
  const legs=Array.from(j.legs,l=>leg(l,scope));
  if(legs.some(l=>!l))return null;
- return {id,time,origin,destination,radius:j.radius,legs,complete:j.complete};
+ return {id,time,origin,destination,radius:j.radius,...(j.radiusMode==='straight'?{radiusMode:'straight'}:{}),legs,complete:j.complete};
+}
+export function snapshotJourney(j){
+ return snapshot(j?.id,j?.time,j,{demo:j?.origin?.demo===true});
 }
 function read(raw,scope){
  const out=empty();
@@ -78,6 +86,26 @@ function promote(data,row){
  data.journeys=[row,...data.journeys.filter(s=>s.id!==row.id)].slice(0,maxJourneys);
  for(const role of roles)data[role]=recent(data[role],row[role]);
 }
+function endpointCities(row){
+ return roles.map(role=>cityName(row[role]?.cityName)).filter(Boolean);
+}
+function sharedData(raw){
+ const data=empty();data.homes=new Map();
+ if(!raw)return data;
+ if(raw.length>maxChars){data.invalid=true;return data}
+ let entries;
+ try{entries=JSON.parse(raw)?.journeys}catch{}
+ if(!Array.isArray(entries)||entries.length>maxPortableJourneys){data.invalid=true;return data}
+ for(const entry of entries){
+  const row=snapshotJourney(entry);if(!row){data.invalid=true;continue}
+  data.journeys.push(row);data.homes.set(row,cityName(entry.homeCity));
+ }
+ return data;
+}
+function serializeShared(data){
+ if(data.invalid||data.journeys.length>maxPortableJourneys)return null;
+ return serialize({journeys:data.journeys.map(row=>({...row,homeCity:data.homes.get(row)||undefined}))});
+}
 function serialize(data){
  const raw=JSON.stringify(data);
  if(raw.length>maxChars||raw.length>maxMetadata&&
@@ -94,7 +122,7 @@ function sameLeg(a,b){
   compatible(a.end_stop,b.end_stop)&&compatible(a.stopNames,b.stopNames);
 }
 function sameJourney(a,b){
- return a.radius===b.radius&&a.complete===b.complete&&roles.every(k=>equal(a[k],b[k]))&&
+ return a.radius===b.radius&&a.radiusMode===b.radiusMode&&a.complete===b.complete&&roles.every(k=>equal(a[k],b[k]))&&
   a.legs.length===b.legs.length&&a.legs.every((l,i)=>sameLeg(l,b.legs[i]));
 }
 function keepDetails(saved,next){
@@ -108,27 +136,110 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
   try{if(key)return read(getStorage().getItem(key),scope)}catch{}
   return empty();
  }
- function update(scope,change){
-  const key=keyFor(scope);
-  if(!key)return false;
+ function source(store,scope,key=keyFor(scope)){
+  if(!key)return null;
+  const before=store.getItem(key),shared=key===portableKey;
+  const data=shared?sharedData(before):read(before,scope);
+  return {key,before,scope,shared,data};
+ }
+ function sources(store,scope){
+  const primary=keyFor(scope),keys=new Set(primary?[primary]:[]);
+  if(!scope?.demo){
+   for(let i=0;i<store.length;i++){
+    const key=store.key(i);if(key?.startsWith(cityPrefix))keys.add(key);
+   }
+  }
+  keys.add(portableKey);
+  return [...keys].map(key=>source(store,key.startsWith(cityPrefix)?{city:key.slice(cityPrefix.length),demo:false}:scope,key));
+ }
+ function belongs(row,recordSource,scope,all=false){
+  if((row.origin.demo===true)!==(scope?.demo===true))return false;
+  if(scope?.demo||all)return true;
+  const home=recordSource.shared?recordSource.data.homes.get(row):recordSource.scope.city;
+  const cities=endpointCities(row);
+  if(cities.some(name=>sameCity(name,scope?.city)))return true;
+  return cities.length<(recordSource.shared?1:2)&&sameCity(home,scope?.city);
+ }
+ function entries(store,scope,all=false){
+  return sources(store,scope).flatMap(s=>s.data.journeys.filter(row=>belongs(row,s,scope,all)).map(row=>({row,source:s})));
+ }
+ function listed(scope,all=false){
   try{
-   const store=getStorage(),before=store.getItem(key),data=read(before,scope);
-   if(change(data)===false)return false;
-   const serialized=serialize(data);if(!serialized||store.getItem(key)!==before)return false;
-   store.setItem(key,serialized);return true;
+   const rows=new Map();
+   for(const {row,source:s} of entries(getStorage(),scope,all)){
+    const home=s.shared?s.data.homes.get(row):s.scope?.city;
+    const item=all&&!row.origin.demo&&!endpointCities(row).length&&home?
+     {...row,origin:{...row.origin,cityName:home},destination:{...row.destination,cityName:home}}:row;
+    if(!rows.has(row.id))rows.set(row.id,item);
+   }
+   return [...rows.values()].sort((a,b)=>b.time-a.time);
+  }catch{return []}
+ }
+ function write(store,s){
+  const raw=s.shared?serializeShared(s.data):serialize(s.data);
+  if(!raw||store.getItem(s.key)!==s.before)return false;
+  store.setItem(s.key,raw);return true;
+ }
+ function replace(s,row,old,home){
+  const {data,shared}=s;
+  if(!shared){promote(data,row);return}
+  const oldHome=data.homes.get(old);
+  data.journeys=[row,...data.journeys.filter(saved=>saved!==old)];
+  data.homes.set(row,home||oldHome);
+ }
+ function update(scope,change,id){
+  try{
+   const store=getStorage(),entry=id?entries(store,scope).find(item=>item.row.id===id):null;
+   const s=id?entry?.source:source(store,scope);
+   return !!s&&change(s.data,entry?.row)!==false&&write(store,s);
   }catch{return false}
+ }
+ function places(scope,role){
+  if(!roles.includes(role))return [];
+  const prior=load(scope)[role].filter(p=>scope?.demo||!p.cityName||sameCity(p.cityName,scope?.city));
+  const selected=listed(scope).map(row=>row[role])
+   .filter(p=>scope?.demo||sameCity(p.cityName,scope?.city));
+  return [...prior].reverse().reduce(recent,[...selected].reverse().reduce(recent,[]));
  }
  return {
   journeyId:()=>globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
-  journeys:scope=>load(scope).journeys,
-  places:(scope,role)=>roles.includes(role)?load(scope)[role]:[],
+  journeys:scope=>listed(scope),
+  allJourneys:scope=>listed(scope,true),
+  places,
   rememberPlace(scope,role,input){
    const p=endpoint(input,scope);
-   return !!p&&roles.includes(role)&&update(scope,data=>{data[role]=recent(data[role],p)});
+   if(!p||!roles.includes(role)||!keyFor(scope))return false;
+   const city=cityName(p.cityName);
+   const home=!scope.demo&&city?{demo:false,city}:scope;
+   return update(home,data=>{data[role]=recent(data[role],p)});
   },
   saveJourney(scope,id,j){
    const row=snapshot(id,Date.now(),j,scope);
-   return !!row&&update(scope,data=>promote(data,row));
+   if(!row||!keyFor(scope))return false;
+   const origin=cityName(row.origin.cityName),destination=cityName(row.destination.cityName);
+   const cross=origin&&destination&&!sameCity(origin,destination);
+   if(scope.demo||!cross)return update(scope.demo||!origin?scope:{demo:false,city:origin},data=>promote(data,row));
+   try{
+    const store=getStorage(),s=source(store,scope,portableKey);
+    const old=s.data.journeys.find(r=>!r.origin.demo&&r.id===id);
+    replace(s,row,old,origin);return write(store,s);
+   }catch{return false}
+  },
+  importJourneys(scope,records){
+   if(!Array.isArray(records)||records.length>maxPortableJourneys)return null;
+   try{
+    const store=getStorage(),s=source(store,scope,portableKey),report={added:0,duplicates:0};
+    if(s.data.invalid)return null;
+    const modes=[{demo:false,city:scope?.city},{demo:true}];
+    const known=modes.map(view=>new Set(entries(store,view,true).map(({row})=>row.id)));
+    for(const raw of records){
+     const row=snapshotJourney(raw);if(!row)return null;
+     const ids=known[Number(row.origin.demo===true)];
+     if(ids.has(row.id)){report.duplicates++;continue}
+     ids.add(row.id);s.data.journeys.push(row);s.data.homes.set(row,cityName(scope?.city));report.added++;
+    }
+    return !report.added||write(store,s)?report:null;
+   }catch{return null}
   },
   updateJourney(scope,expected,j){
    const unavailable={status:'unavailable'},conflict={status:'conflict'},key=keyFor(scope);
@@ -136,7 +247,8 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
    try{
     const base=snapshot(expected?.id,expected?.time,expected,scope);
     if(!base)return unavailable;
-    const store=getStorage(),before=store.getItem(key),data=read(before,scope),old=data.journeys.find(r=>r.id===base.id);
+    const store=getStorage(),entry=entries(store,scope).find(({row})=>row.id===base.id);
+    const old=entry?.row,s=entry?.source;
     if(!old||old.time!==base.time||!sameJourney(old,base))return conflict;
     const row=snapshot(old.id,old.time,j,scope);if(!row)return unavailable;
     if(sameJourney(old,row))return {status:'saved',record:old};
@@ -144,16 +256,14 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
     for(let i=0;i<Math.min(old.legs.length,row.legs.length)&&sameLeg(old.legs[i],row.legs[i]);i++){
      row.legs[i]=keepDetails(old.legs[i],row.legs[i]);
     }
-    promote(data,row);
-    const raw=serialize(data);if(!raw)return unavailable;
-    if(store.getItem(key)!==before)return conflict;
-    store.setItem(key,raw);return {status:'saved',record:row};
+    replace(s,row,old);
+    if(store.getItem(s.key)!==s.before)return conflict;
+    return write(store,s)?{status:'saved',record:row}:unavailable;
    }catch{return unavailable}
   },
   completeStops(scope,id,legs){
    if(!validId(id)||!Array.isArray(legs))return false;
-   return update(scope,data=>{
-    const record=data.journeys.find(r=>r.id===id);
+   return update(scope,(_data,record)=>{
     if(!record||legs.length!==record.legs.length)return false;
     let changed=false;
     for(const [i,saved] of record.legs.entries()){
@@ -166,12 +276,11 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
      Object.assign(saved,info);changed=true;
     }
     return changed;
-   });
+   },id);
   },
   completeGeometry(scope,id,legs){
    if(!validId(id)||!Array.isArray(legs))return false;
-   return update(scope,data=>{
-    const record=data.journeys.find(r=>r.id===id);
+   return update(scope,(_data,record)=>{
     if(!record||record.legs.length!==legs.length)return false;
     let changed=false;
     for(const [i,saved] of record.legs.entries()){
@@ -204,21 +313,43 @@ export function createExploreHistory(getStorage=()=>globalThis.localStorage){
      if(geometry){saved.geometrySource='current';changed=true}
     }
     return changed;
-   });
+   },id);
   },
   removeJourney(scope,expected){
    const base=snapshot(expected?.id,expected?.time,expected,scope);
    if(!base)return false;
-   return update(scope,data=>{
-    const index=data.journeys.findIndex(r=>r.id===base.id);
-    const record=data.journeys[index];
+   return update(scope,(data,record)=>{
+    const index=data.journeys.indexOf(record);
     if(!record||record.time!==base.time||!sameJourney(record,base))return false;
     data.journeys.splice(index,1);
-   });
+   },base.id);
   },
   clear(scope){
    const key=keyFor(scope);if(!key)return false;
-   try{getStorage().removeItem(key);return true}catch{return false}
+   try{
+    const store=getStorage(),changes=[];
+    for(const s of sources(store,scope)){
+     if(s.key===key){changes.push({s,raw:null});continue}
+     const kept=s.data.journeys.filter(row=>!belongs(row,s,scope));
+     if(kept.length===s.data.journeys.length)continue;
+     s.data.journeys=kept;
+     const raw=s.shared?serializeShared(s.data):serialize(s.data);
+     if(!raw)return false;
+     changes.push({s,raw});
+    }
+    if(changes.some(({s})=>store.getItem(s.key)!==s.before))return false;
+    const done=[];
+    try{
+     for(const row of changes){
+      if(row.raw===null)store.removeItem(row.s.key);else store.setItem(row.s.key,row.raw);
+      done.push(row);
+     }
+    }catch(e){
+     for(const {s} of done.reverse())if(s.before===null)store.removeItem(s.key);else store.setItem(s.key,s.before);
+     throw e;
+    }
+    return true;
+   }catch{return false}
   }
  };
 }

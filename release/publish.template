@@ -16,12 +16,15 @@ with zipfile.ZipFile(io.BytesIO(data)) as z:
   p=site/n
   assert p.resolve()==p and (sha256(p.read_bytes()).hexdigest()==before[n] if n in before else not p.exists()),n
  backup=Path(tempfile.mkdtemp(prefix='before-atlas-explore-',dir='/root'))
+ for n in before:
+  p=backup/n;p.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(site/n,p)
+ (backup/'before.json').write_text(json.dumps(before))
  changed=[]
  try:
   for n in names:
    p=site/n
-   if n in before:shutil.copy2(p,backup/n)
-   with tempfile.NamedTemporaryFile(dir=site,prefix='.atlas-',delete=False) as f:
+   p.parent.mkdir(parents=True,exist_ok=True)
+   with tempfile.NamedTemporaryFile(dir=p.parent,prefix='.atlas-',delete=False) as f:
     f.write(z.read(n));os.fchmod(f.fileno(),0o644)
    os.replace(f.name,p);changed.append(n)
   assert all((site/n).read_bytes()==z.read(n) for n in names)
@@ -30,6 +33,5 @@ with zipfile.ZipFile(io.BytesIO(data)) as z:
    if n in before:shutil.copy2(backup/n,site/n)
    else:(site/n).unlink()
   raise
- (backup/'before.json').write_text(json.dumps(before))
  print('PUBLISHED exploration;',len(names),'verified files. BACKUP',backup)
 PY

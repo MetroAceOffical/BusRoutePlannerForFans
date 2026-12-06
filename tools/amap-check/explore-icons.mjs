@@ -1,6 +1,7 @@
-import {esc,lineNumber} from './model.mjs';
+import {coordinate,esc,lineNumber} from './model.mjs';
 import {badgeMarkup} from './metro-transfers.mjs';
-import {rideStopInfo} from './explore-ride-stops.mjs';
+import {recordedRideStation,rideStopInfo} from './explore-ride-stops.mjs';
+import {trailStyles} from './explore-trail.mjs';
 
 // A common 24-unit grid keeps these marks legible in the compact map controls.
 const shapes={
@@ -29,6 +30,13 @@ const shapes={
  minus:'<path d="M4 12h16"/>',
  direction:'<path d="M4 8h16l-4-4m4 12H4l4 4"/>',
  swapVertical:'<path d="M8 20V4m-4 4 4-4 4 4m4-4v16m-4-4 4 4 4-4"/>',
+ crossCity:'<path d="M3 20V10h6v10m6 0V5h6v15M2 20h20M9 14h6m-3-3 3 3-3 3"/>',
+ straight:'<path d="M5 18 19 6M4 13v6h6m4-14h6v6"/>',
+ lineLabels:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h7"/>',
+ transferLabels:'<path d="M3 8h15m-4-4 4 4-4 4M21 16H6m4-4-4 4 4 4"/>',
+ download:'<path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5"/>',
+ mapImage:'<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/>',
+ upload:'<path d="M12 15V3m-4 4 4-4 4 4M5 16v5h14v-5"/>',
  platforms:'<path d="M9 15c-3-3-5-5-5-8a5 5 0 0 1 10 0c0 3-2 5-5 8Z"/><circle cx="9" cy="7" r="1.5"/><path d="M17 9a4 4 0 0 1 4 4c0 3-2 5-4 7-2-2-3-4-4-5"/><circle cx="17" cy="13" r="1"/>',
  refresh:'<path d="M20 10a8 8 0 0 0-13-5L4 8m0-5v5h5m-5 6a8 8 0 0 0 13 5l3-3m0 5v-5h-5"/>',
  home:'<path d="m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9"/>',
@@ -43,32 +51,60 @@ export function icon(name){
  return '<svg class="journey-icon" data-icon="'+name+'" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+shapes[name]+'</svg>';
 }
 
-export function journeyLegs(legs,locatable=false,transfers){
+function terminalMark(label){
+ return '<span class="journey-terminal-mark" aria-hidden="true">'+label[0]+'</span>';
+}
+
+export function journeyPair({origin,destination}){
+ return '<div class="journey-pair">'+[['起点',origin],['终点',destination]].map(([label,p])=>
+  '<div class="journey-pair-row">'+terminalMark(label)+'<strong><span class="sr">'+label+' </span>'+esc(p.name)+'</strong></div>'
+ ).join('')+'</div>';
+}
+
+function terminalNode(label,p){
+ if(!p)return '';
+ const detail=p.address||p.side||[p.cityName,coordinate(p.location)].filter(Boolean).join(' · ');
+ return '<li class="leg-node leg-terminal">'+terminalMark(label)+'<div class="leg-copy"><strong class="leg-title"><span class="sr">'+label+' </span>'+
+  esc(p.name)+'</strong>'+(detail?'<small>'+esc(detail)+'</small>':'')+'</div></li>';
+}
+
+export function journeyLegs(legs,locatable=false,transfers,{origin,destination,complete}={}){
+ if(!legs.length)return '';
  const rows=legs.map((leg,index)=>{
-  const mode=leg.type==='walk'?'walk':leg.mode==='metro'?'metro':'bus';
   const distance=Number.isFinite(leg.distance)&&leg.distance>=0?Math.round(leg.distance)+' 米':'';
-  const from=esc(leg.from?.name||'起点'),to=esc(leg.to?.name||'终点');
-  const straight=mode==='walk'&&leg.distanceBasis==='straight';
-  const symbol='<span class="leg-symbol">'+icon(straight?'destination':mode)+'</span>';
-  if(straight)return '<li class="leg-walk">'+symbol+'<div class="leg-copy"><strong class="leg-title">按半径确认到达 · 直线 '+distance+
-   '</strong><small>'+from+' → '+to+'</small></div></li>';
-  if(mode==='walk')return '<li class="leg-walk">'+symbol+'<div class="leg-copy"><strong class="leg-title">步行 '+(distance||'距离待核实')+
-   '</strong><small><span class="sr">从</span>'+from+'<span aria-hidden="true"> → </span><span class="sr">前往</span>'+to+'</small></div></li>';
+  if(leg.type==='walk'){
+   const straight=leg.distanceBasis==='straight',arrival=straight&&legs[index+1]?.type!=='ride';
+   const label=arrival?'按半径确认到达 · 直线 ':straight?'直线估算 ':'步行 ';
+   const glyph=arrival?'destination':straight?'straight':'walk';
+   return '<li class="leg-node leg-walk"><span class="leg-symbol">'+icon(glyph)+'</span><div class="leg-copy"><strong class="leg-title">'+
+    label+(distance||'距离待核实')+'</strong><span class="sr">从 '+esc(leg.from?.name||'起点')+' 到 '+esc(leg.to?.name||'终点')+'</span></div></li>';
+  }
+  const mode=leg.mode==='metro'?'metro':'bus';
   const {end_stop,stopNames,stopsSource}=rideStopInfo(leg),line=esc(lineNumber(leg.name));
-  const stops=stopNames?'<details class="leg-stops" data-leg-index="'+index+'"><summary>途经站点<span class="sr">（'+line+'）</span>'+
-   (stopsSource==='current'?' <span class="leg-source">按当前线路补全</span>':'')+'</summary><div class="leg-timeline" role="list" aria-label="依次停靠的车站">'+
-   stopNames.map((name,i)=>{
-    const pos=leg.stopLocations?.[i],canLocate=locatable&&Array.isArray(pos)&&pos.length===2&&pos.every(Number.isFinite);
+  function stopLabel(name,i){
+    const stop=recordedRideStation(leg,i),pos=stop?.location,canLocate=locatable&&stop;
     const content=canLocate?'<button type="button" class="leg-locate" data-x="locate-leg-'+index+'-stop-'+i+'" title="在地图上定位'+esc(name)+'" aria-label="在地图上定位'+esc(name)+'">'+esc(name)+'</button>':esc(name);
-    return '<div role="listitem">'+(!i?'<b>上车</b> ':i===stopNames.length-1?'<b>下车</b> ':'')+content+badgeMarkup(transfers?.({name,location:pos},leg))+'</div>';
-   }).join('')+'</div></details>':
-   '<small class="leg-unavailable">途经站序未记录</small>';
-  return '<li class="leg-ride">'+symbol+'<div class="leg-copy"><div class="leg-heading"><strong class="leg-title"><span class="sr">'+
-   (mode==='metro'?'地铁':'公交')+' </span>'+line+'</strong><span class="leg-direction">'+(end_stop?'往 '+esc(end_stop):'方向未记录')+'</span></div>'+
-   '<div class="leg-endpoint"><b>上车</b>'+from+'</div><div class="leg-endpoint"><b>下车</b>'+to+'</div><div class="leg-facts">'+
-   (stopNames?'<span>到下车还有 '+(stopNames.length-1)+' 站</span>':'')+(distance?'<span class="leg-distance">'+distance+'</span>':'')+'</div>'+stops+'</div></li>';
+    return content+(stopNames?badgeMarkup(transfers?.({name,location:pos},leg)):'');
+  }
+  const source=stopsSource==='current'?'<small class="leg-source">按当前线路补全</small>':'';
+  const distanceText=distance?'<small class="leg-distance">'+distance+'</small>':'';
+  const count=stopNames?'还有 '+(stopNames.length-1)+' 站':'';
+  const middle=stopNames?.slice(1,-1)||[];
+  const stops=stopNames&&(middle.length||distance||source)?
+   '<details class="leg-stops" data-leg-index="'+index+'"><summary>'+count+'<span class="sr">（'+line+'途经站点）</span></summary>'+
+   (source||distanceText?'<div class="leg-notes">'+source+distanceText+'</div>':'')+
+   (middle.length?'<div class="leg-timeline" role="list" aria-label="途经站点">'+middle.map((name,i)=>
+    '<div role="listitem">'+stopLabel(name,i+1)+'</div>').join('')+'</div>':'')+'</details>':
+   '<small class="leg-unavailable">'+(count||'途经站序未记录')+'</small>'+distanceText;
+  return '<li class="leg-ride" style="--leg-route:'+trailStyles[mode].color+'"><div class="leg-node leg-board"><span class="leg-symbol">'+icon(mode)+
+   '</span><div class="leg-copy"><strong class="leg-title"><span class="sr">上车 </span>'+stopLabel(leg.from?.name||'上车站',stopNames?0:undefined)+'</strong>'+
+   '<div class="leg-heading"><span class="leg-line-number"><span class="sr">'+(mode==='metro'?'地铁':'公交')+' </span>'+line+
+   '</span><span class="leg-direction">'+(end_stop?'往 '+esc(end_stop):'方向未记录')+'</span></div></div></div>'+
+   '<div class="leg-ride-body">'+stops+'</div>'+
+   '<div class="leg-node leg-alight"><span class="leg-symbol" aria-hidden="true"></span><strong class="leg-title"><span class="sr">下车 </span>'+
+   stopLabel(leg.to?.name||'下车站',stopNames?stopNames.length-1:undefined)+'</strong></div></li>';
  });
- return '<ol class="journey-legs" role="list">'+rows.join('')+'</ol>';
+ return '<ol class="journey-legs" role="list">'+terminalNode('起点',origin)+rows.join('')+(complete?terminalNode('终点',destination):'')+'</ol>';
 }
 
 const actions={
@@ -78,9 +114,12 @@ const actions={
  'hist-close':'close','hist-list':'back','hist-use':'explore','hist-delete':'delete','hist-clear':'delete','hist-confirm':'delete','hist-cancel':'close',
  'hist-tab-origin':'origin','hist-tab-destination':'destination','hist-tab-journeys':'history',
  'edit-origin':'origin','edit-destination':'destination',delete:'delete',
- share:'share','copy-share':'copy','close-share':'close'
+ share:'share','copy-share':'copy','close-share':'close',
+ 'cross-city':'crossCity','radius-walk':'walk','radius-straight':'straight','retry-detail':'refresh',
+ 'hist-export-all':'download','hist-import':'upload',
+ 'hist-import-close':'close','hist-import-save':'check'
 };
-const iconOnlyActions=new Set(['device','pick','swap-ends','refresh-near','undo','closehelp','history','hist-close','hist-list','hist-use','hist-delete','delete','share','copy-share','close-share']);
+const iconOnlyActions=new Set(['device','pick','swap-ends','refresh-near','undo','closehelp','history','hist-close','hist-list','hist-use','hist-delete','delete','share','copy-share','close-share','cross-city','radius-walk','radius-straight','retry-detail','hist-export-all','hist-import','hist-import-close','hist-import-save']);
 const buttonBody=(glyph,label,iconOnly)=>glyph+'<span'+(iconOnly?' class="sr"':'')+'>'+esc(label)+'</span>';
 export function actionButton(action,label,css='btn',disabled=false,pressed){
  let name=Object.hasOwn(actions,action)?actions[action]:'';
@@ -91,6 +130,14 @@ export function actionButton(action,label,css='btn',disabled=false,pressed){
   '" data-x="'+esc(action)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'"'+(disabled?' disabled':'')+
   (pressed===undefined?'':' aria-pressed="'+pressed+'"')+'>'+
   (glyph?buttonBody(glyph,label,iconOnly):esc(label))+'</button>';
+}
+
+export function journeyExportMenu(label='导出当前行程'){
+ return '<details class="journey-export"><summary class="btn journey-action journey-icon-only" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+
+  icon('download')+'</summary><div class="journey-export-options">'+
+  [['export-text','行程文字','copy'],['export-map','线路图','mapImage'],['export-detail','行程长图','sequenceList'],['export-json','行程文件','download']]
+   .map(([action,name,glyph])=>'<button type="button" class="btn journey-action" data-x="'+action+'">'+icon(glyph)+name+'</button>').join('')+
+  '<small class="journey-export-status" role="status"></small></div></details>';
 }
 
 const compactIcons=new Set(['info','device','close','search','undo','back','home','reset','fit','plus','minus','collapse']);

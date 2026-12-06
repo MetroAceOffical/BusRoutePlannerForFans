@@ -2,7 +2,7 @@ import {point,esc as E} from './model.mjs';
 import {demoLocation,demoXY,demoStop} from './explore-demo.mjs';
 import {sampleScene,P} from './sample.mjs';
 import {sdkPosition} from './scene.mjs';
-import {trailStyles} from './explore-trail.mjs';
+import {isTransferWalk,trailStyles} from './explore-trail.mjs';
 import {mapOverlayScale,sampleOverlayScale} from './map-scale.mjs';
 
 export function exploreMap(get){
@@ -46,22 +46,11 @@ export function exploreMap(get){
   const {map}=get();if(map){map.setZoomAndCenter(Math.max(16,map.getZoom()),sdkPosition(p.location),true);return}
   target=p.location;scale=1.8;sample();
  }
- let focusPin=null;
- function clearFocus(){
-  if(focusPin){focusPin.map.remove([focusPin.marker]);focusPin=null}
-  el('expSampleFocus')?.replaceChildren();
- }
  function focusStop(p){
-  clearFocus();const pos=point(p?.location);if(!pos)return;
-  const {map,A}=get();
-  if(map){
-   const label=document.createElement('span');label.className='journey-stop-focus';label.textContent=p.name;
-   const marker=new A.Marker({position:sdkPosition(pos),content:label,anchor:'bottom-center',offset:new A.Pixel(0,-5),bubble:true,zIndex:255,title:p.name});
-   map.add(marker);focusPin={map,marker};map.setZoomAndCenter(Math.max(17,map.getZoom()),sdkPosition(pos),true);
-  }else{
-   target=pos;scale=2.6;sample();const [x,y]=xy(pos);
-   el('expSampleFocus').innerHTML='<g transform="translate('+x+' '+y+')"><circle r="5" fill="var(--ui-accent)" stroke="var(--maplabel)" stroke-width="2"/><text y="-9" text-anchor="middle" fill="var(--ui-text)" stroke="var(--ui-surface)" stroke-width="3" paint-order="stroke" font-size="11" font-weight="700">'+E(p.name)+'</text></g>';
-  }
+  const pos=point(p?.location);if(!pos)return;
+  const {map}=get();
+  if(map)map.setZoomAndCenter(Math.max(17,map.getZoom()),sdkPosition(pos),true);
+  else{target=pos;scale=2.6;sample()}
  }
  function cameraState(){
   const {map}=get();return map?{zoom:map.getZoom(),position:point(map.getCenter())}:{scale,target};
@@ -76,7 +65,7 @@ export function exploreMap(get){
   if(sig===key&&legs===lastLegs)return;key=sig;lastLegs=legs;if(map&&trails.length)map.remove(trails);trails=[];trailStrokes=[];trailEl.replaceChildren();
   const path=l=>(l.path||[]).map(point).filter(Boolean);
   const style=l=>trailStyles[l.type==='walk'?'walk':l.mode==='metro'?'metro':'bus'];
-  const visible=legs.filter(l=>!l.pathMissing&&(l.type==='ride'||l.type==='walk'&&l.distance!==0&&l.distanceBasis!=='straight'));
+  const visible=legs.filter((l,i)=>!l.pathMissing&&(l.type==='ride'||l.type==='walk'&&l.distance!==0&&l.distanceBasis!=='straight'&&!isTransferWalk(legs,i)));
   if(map){
    const zoomScale=mapOverlayScale(map.getZoom());
    for(const leg of visible){
@@ -113,5 +102,6 @@ export function exploreMap(get){
  }
  function clear(){trail([],[]);choicesEl.replaceChildren();current=[];mid=null;sampleLines=[];sampleBoard=null;scale=1;target=null;key=''}
  function zoom(by){scale=Math.max(1,Math.min(3,scale+by*.5));sample()}
- return {project,picked,choices,lines,center,trail,resizeTrail,fitJourney,clear,zoom,focusStop,clearFocus,cameraState,restoreCamera};
+ const showRideStops=()=>{const {map}=get();return map?map.getZoom()>=16:scale>=1.5};
+ return {project,picked,choices,lines,center,trail,resizeTrail,fitJourney,clear,zoom,focusStop,cameraState,restoreCamera,showRideStops};
 }

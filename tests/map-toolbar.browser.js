@@ -57,6 +57,15 @@ try{
   paneGrip.dispatchEvent(new w.KeyboardEvent('keydown',{key}));
   check(Number(paneGrip.getAttribute('aria-valuenow'))>share,'全屏仍可调整详情大小');
   check(rect(zoom).top>rect($('#fullscreenToggle')).bottom,'全屏与视野按钮不得重叠');
+  $('#exploreToggle').click();await tick();
+  const trailControls=[$('#trailLineLabels'),$('#trailTransferLabels')];
+  check(trailControls.every(b=>!b.hidden&&b.title&&b.querySelector('svg'))&&square(trailControls)&&
+   near(rect(trailControls[0]).top,rect(trailControls[1]).top)&&rect(trailControls[1]).right<=rect(toolbar).right,
+   '探索标注开关等宽对齐并保留图标提示 '+width);
+  $('#journeyHistoryToggle').click();await tick();
+  const historyControls=[...$('#explorePanel .trip-heading .journey-control-group').querySelectorAll('button')];
+  check(historyControls.length===3&&square(historyControls)&&historyControls.every(b=>b.title&&b.querySelector('svg'))&&
+   historyControls.every(b=>near(rect(b).top,rect(historyControls[0]).top)), '历史的导入、导出和关闭图标等宽同排 '+width);
   f.remove();
  }
  document.getElementById('verdict').textContent='PASS';

@@ -274,6 +274,50 @@ test('place keyword suggestions retain a provider address to distinguish two pla
  assert.deepEqual((await service.search('公园')).map(p=>p.address),['东街','西街']);
 });
 
+test('explicit endpoint city limits keyword search and scopes results with missing city metadata',async()=>{
+ const {service,calls}=sdk({'PlaceSearch.search':()=>ok({poiList:{pois:[begin,{...finish,cityname:'南京市'}]}})});
+ assert.deepEqual(await service.search('公园',{city:'上海市',limit:true}),[{...begin,cityName:'上海市'}]);
+ assert.equal(calls[0].opts.city,'上海市');assert.equal(calls[0].opts.citylimit,true);
+});
+
+test('station details start with verified route evidence and keep it when provider lookups are incomplete',async()=>{
+ const onPlatform=line('known',[board,finish]),acrossRoad=line('across',[other,finish]);
+ const added=line('new',[finish,board]),seed=[];
+ const {service,calls}=sdk({
+  'StationSearch.search':()=>ok({stationInfo:[{...board,buslines:[{id:'limited'},{id:'new'},{id:'across'}]}]}),
+  'LineSearch.searchById':([id])=>id==='limited'?['error','ACCESS_TOO_FREQUENT']:ok({lineInfo:[added,acrossRoad].filter(l=>l.id===id)})
+ });
+ const result=await service.stationDetails({...board,mode:'bus',cityName:'常州市',feature:'platform'},{known:[onPlatform],onKnown:lines=>seed.push(lines.map(l=>l.id))});
+ assert.deepEqual(seed,[['known']]);assert.deepEqual(result.lines.map(l=>l.id),['known','new']);
+ assert.equal(result.partial,true);assert.match(result.reason,/ACCESS_TOO_FREQUENT/);
+ assert.ok(calls.every(c=>c.opts.city==='常州市'));
+ assert.ok(!calls.some(c=>c.method==='searchById'&&c.args[0]==='known'));
+});
+
+test('station details keep an exact loaded direction on a missing index and can supplement from nearby POI line names',async()=>{
+ const seeded=line('seed',[board,finish],{name:'8路'}),supplement=line('poi',[board,finish],{name:'9路'});
+ const {service}=sdk({
+  'PlaceSearch.searchNearBy':()=>ok({poiList:{pois:[{...board,type:'公交车站',address:'9路'}]}}),
+  'LineSearch.search':([name])=>ok({lineInfo:name==='9路'?[supplement]:[]})
+ });
+ const result=await service.stationDetails({...board,mode:'bus'},{known:[seeded]});
+ assert.deepEqual(result.lines.map(l=>l.id),['seed','poi']);assert.equal(result.partial,true);
+});
+
+test('a station detail retry rechecks misses, and an ambiguous same-name POI cannot choose an opposite side',async()=>{
+ const east=line('east',[board,finish]),west=line('west',[other,finish]);
+ let requests=0;
+ const {service}=sdk({
+  'StationSearch.search':()=>++requests===1?none:ok({stationInfo:[{...board,buslines:[{id:'east'},{id:'west'}]}]}),
+  'LineSearch.searchById':([id])=>ok({lineInfo:[east,west].filter(l=>l.id===id)})
+ });
+ const uncertain={...board,location:[116.40014,39.9],mode:'bus'};
+ assert.equal((await service.stationDetails(uncertain)).lines.length,0);
+ assert.equal((await service.stationDetails(uncertain,{retry:true})).lines.length,0);
+ assert.equal(requests,2);
+ assert.deepEqual((await service.stationDetails(board)).lines.map(l=>l.id),['east']);
+});
+
 test('an aggregate POI resolves to separately boardable physical platforms in radius; specific line records are reused per city',async()=>{
  let city='北京';
  const a=place('桥口',[116.40001,39.9],'shared'),b=place('桥口',across,'shared');

@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 
 import * as ui from '../tools/amap-check/explore-icons.mjs';
 
+test('the summary separates the endpoints and the timeline shows recorded endpoint detail',()=>{
+ const origin={name:'嘉定北站',address:'上海市嘉定区 & 北站路'},destination={name:'东山总站',address:'南京市江宁区'};
+ const summary=ui.journeyPair({origin,destination});
+ assert.equal(summary.match(/class="journey-pair-row"/g)?.length,2);
+ assert.match(summary,/起<\/span>[\s\S]*嘉定北站[\s\S]*终<\/span>[\s\S]*东山总站/);
+ assert.doesNotMatch(summary,/→/);
+ const legs=[{type:'walk',distance:220,from:origin,to:destination}];
+ const complete=ui.journeyLegs(legs,false,null,{origin,destination,complete:true});
+ assert.match(complete,/嘉定北站[\s\S]*上海市嘉定区 &amp; 北站路[\s\S]*步行 220 米[\s\S]*东山总站[\s\S]*南京市江宁区/);
+ const incomplete=ui.journeyLegs(legs,false,null,{origin,destination,complete:false});
+ assert.equal(incomplete.match(/class="leg-node leg-terminal"/g)?.length,1);
+ assert.doesNotMatch(incomplete,/南京市江宁区/);
+});
+
 test('each itinerary leg shows its own mode, line or walking distance, and stops in order',()=>{
  const legs=ui.journeyLegs([
   {type:'walk',distance:126.8,from:{name:'家'},to:{name:'东门'}},
@@ -35,16 +49,18 @@ test('an unmeasured walk stays unmeasured, a zero distance stays visible, and pr
  assert.match(missing,/距离待核实/);
 });
 
-test('a ride card names the terminal and counts intervals, with the complete ordered sequence in its disclosure',()=>{
+test('a ride lists its line, direction and count between the boarding and alighting nodes',()=>{
  const ride={type:'ride',mode:'metro',name:'2号线',from:{name:'<东站>（地铁站）'},to:{name:'西站'},end_stop:'港口&码头',
   stopNames:['<东站>','广场','广场','西站'],duration:360};
- const html=ui.journeyLegs([ride]),summary=html.split('<details')[0];
- for(const word of ['2号线','往','港口&amp;码头','上车','&lt;东站&gt;','下车','西站','3 站'])assert.ok(summary.includes(word),word);
+ const html=ui.journeyLegs([ride]);
+ assert.match(html,/leg-board[\s\S]*上车[\s\S]*&lt;东站&gt;[\s\S]*leg-line-number[\s\S]*2号线[\s\S]*往 港口&amp;码头[\s\S]*还有 3 站/);
  assert.doesNotMatch(html,/分钟|预计|<东站>|按当前线路补全/);
  const content=html.match(/<details\b[^>]*>\s*<summary\b[^>]*>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/)?.[1];
  assert.ok(content,'native stop disclosure');
  const text=content.replace(/<[^>]+>/g,'');
- assert.match(text,/上车\s*&lt;东站&gt;[\s\S]*广场[\s\S]*广场[\s\S]*下车\s*西站/);
+ assert.match(text,/广场[\s\S]*广场/);
+ assert.doesNotMatch(text,/东站|西站/);
+ assert.match(html,/<\/details>[\s\S]*leg-alight[\s\S]*下车[\s\S]*西站/);
  const adjacent=ui.journeyLegs([{...ride,stopNames:['<东站>','西站'],stopsSource:'current'}]);
  assert.match(adjacent,/1 站/);assert.match(adjacent,/按当前线路补全/);
 });

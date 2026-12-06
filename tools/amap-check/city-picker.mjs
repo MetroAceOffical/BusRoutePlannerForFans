@@ -1,4 +1,5 @@
 import {regions} from './regions.mjs';
+import {esc} from './model.mjs';
 export const shortCity=s=>String(s||'').trim().replace(/特别行政区$|市$/u,'');
 export function findCity(name,province){
  const key=shortCity(name);
@@ -6,6 +7,12 @@ export function findCity(name,province){
   const city=cs.find(c=>c===name||shortCity(c)===key);if(city)return {province:p,city};
  }
  return null;
+}
+export function cityOptions(selected,{demo=false}={}){
+ const option=(value,label=value)=>'<option value="'+esc(value)+'"'+(value===selected?' selected':'')+'>'+esc(label)+'</option>';
+ const extra=demo?option('demo','江城示例'):'';
+ const unlisted=selected&&selected!=='demo'&&!findCity(selected)?option(selected):'';
+ return extra+unlisted+regions.map(([province,cities])=>'<optgroup label="'+esc(province)+'">'+cities.map(c=>option(c)).join('')+'</optgroup>').join('');
 }
 export function initCities(doc,onChange){
  const $=id=>doc.getElementById(id),box=$('cityPicker'),select=$('cityProvince'),list=$('cityChoices'),filter=$('cityFilter');

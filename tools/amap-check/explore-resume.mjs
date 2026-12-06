@@ -33,7 +33,7 @@ export function resumeJourney(record){
   if(demo?p.demo!==true:p.demo!=null&&p.demo!==false)throw new Error('历史行程混用了示例和真实地点。');
  }
  checkPlace(record.origin);checkPlace(record.destination);
- const base=startJourney(record.origin,record.destination,record.radius);
+ const base=startJourney(record.origin,record.destination,record.radius,record.radiusMode);
  if(!record.legs.length)return base;
  // The archive has already sanitized the saved metadata. Copy the evidence
  // verbatim, including absences. Historical walks can exceed today's radius.
@@ -55,7 +55,7 @@ export function resumeJourney(record){
    anchor=base.destination;
   }else{
    const ride=legs[i+1];checkLeg(ride,'ride');
-   if(!named(ride)||!['bus','metro'].includes(ride.mode)||foot.distanceBasis==='straight'||!joins(foot.to,ride.from))throw invalid();
+   if(!named(ride)||!['bus','metro'].includes(ride.mode)||!joins(foot.to,ride.from))throw invalid();
    anchor=alighting(ride);
   }
  }

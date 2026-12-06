@@ -79,12 +79,16 @@ export function renderPanel(panel,v){
  const {gs,lines,station,focus,live}=v,src=document.activeElement,ref=panel.contains(src)?['line','stopIndex','action'].find(k=>src.dataset[k]!=null):null,value=ref&&src.dataset[ref],scroll=panel.scrollTop;
  const positionsButton=live&&station?.physical
   ?'<button type="button" class="chip station-positions" data-action="allPositions" aria-label="查看同名站台" title="查看同名站台">'+icon('platforms')+'</button>':'';
- panel.innerHTML='<div class="eyeline">'+(station?'PLATFORM / 站台':'BUS LINE / 线路')+'</div><div class="detail-title"><h2>'+(station?E(cleanStation(station.name)):railIcon(lines.find(l=>l.id===focus)||lines[0])+E(lineNumber(lines[0]?.name)))+'</h2>'+positionsButton+'</div><p>'+E(station?(station.side||coordinate(station.location)||'具体站台'):'按行车方向阅读')+(live?' · '+E(v.city):' · 江城示例')+'</p>'+
- badgeMarkup(station?v.transfers?.(station,lines.find(l=>l.id===focus)):[],true)+'<span class="pill">'+gs.length+' 条线路</span>'+(live&&station&&station.mode!=='metro'?(station.physical?(station.incomplete?'<p class="sourcehint">站台索引不完整，已保留站序中确认的线路。</p>':''):'<p class="sourcehint">同线方向已合并。高德可能合并同名站台，请核对现场站牌。</p>'):'')+
+ const retryButton=live&&station?.lookupIssue
+  ?'<button type="button" class="chip station-positions" data-action="retryStation" aria-label="重新核对本站线路" title="重新核对本站线路">'+icon('refresh')+'</button>':'';
+ const actions=positionsButton||retryButton?'<div class="seqControls">'+positionsButton+retryButton+'</div>':'';
+ const summary=station?.lookupPending?'正在核对经停方向…':lines.length?'已载入 '+lines.filter(l=>l.ready).length+' / '+lines.length+' 个方向。':station?.lookupIssue?'':'高德未返回本站的经停线路。';
+ panel.innerHTML='<div class="eyeline">'+(station?'PLATFORM / 站台':'BUS LINE / 线路')+'</div><div class="detail-title"><h2>'+(station?E(cleanStation(station.name)):railIcon(lines.find(l=>l.id===focus)||lines[0])+E(lineNumber(lines[0]?.name)))+'</h2>'+actions+'</div><p>'+E(station?(station.side||coordinate(station.location)||'具体站台'):'按行车方向阅读')+(live?' · '+E(station?.cityName||v.city):' · 江城示例')+'</p>'+
+ badgeMarkup(station?v.transfers?.(station,lines.find(l=>l.id===focus)):[],true)+'<span class="pill">'+gs.length+' 条线路</span>'+(station?.lookupIssue?'<p class="sourcehint" role="status">'+E(station.lookupIssue)+(lines.length?' 已保留核实的方向。':'')+'</p>':live&&station&&station.mode!=='metro'&&!station.physical?'<p class="sourcehint">同线方向已合并。高德可能合并同名站台，请核对现场站牌。</p>':'')+
  '<div class="cards routeCards">'+gs.map((g,i)=>{
   const l=chooseDirection(g,focus),sel=focus===l.id,st=l.via_stops||[],from=l.start_stop||st[0]?.name||'首站待查',to=l.end_stop||st.at(-1)?.name||'末站待查';
   return '<div class="lineEntry" style="--c:'+v.color(i,l)+'"><button class="rCard" data-line="'+i+'" aria-expanded="'+sel+'" aria-pressed="'+sel+'" '+(!l.ready?'disabled':'')+'><span class="linehead"><span class="rnum">'+railIcon(l)+E(g.name)+'</span><span>'+E(from)+'</span><span class="arr">→</span><span>'+E(to)+'</span></span><small>'+(!l.ready?(l.error?'详情未载入 · '+E(l.error):'正在读取线路…'):serviceHours(l)+' · '+st.length+' 站')+'</small></button>'+g.directions.filter(d=>d.error).map(d=>'<button class="back" data-retry="'+lines.indexOf(d)+'">重试往'+E(d.end_stop||'未知终点')+'方向</button>').join('')+(sel&&l.ready?sequence(l,g,v):'')+'</div>'
- }).join('')+'</div>'+(live?'<p class="panelhint">'+(lines.length?'已载入 '+lines.filter(l=>l.ready).length+' / '+lines.length+' 个方向。':'高德未返回本站的经停线路。')+'</p>':'<div class="sampleHint"><small>当前为虚构街区</small><button class="btn" data-action="access">连接真实地图 ↗</button></div>');
+ }).join('')+'</div>'+(live?(summary?'<p class="panelhint">'+summary+'</p>':''):'<div class="sampleHint"><small>当前为虚构街区</small><button class="btn" data-action="access">连接真实地图 ↗</button></div>');
  fitSequence(panel);panel.scrollTop=scroll;
  if(ref)Array.from(panel.querySelectorAll('button')).find(b=>b.dataset[ref]===value)?.focus({preventScroll:true});
 }

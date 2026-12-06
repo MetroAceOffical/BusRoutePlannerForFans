@@ -70,18 +70,29 @@
 .is-exploring .amap-marker:has(.atlas-pin),
 .is-exploring .amap-marker:has(.atlas-pin) > .amap-marker-content{pointer-events:none!important}
 .is-exploring .amap-marker .atlas-pin{pointer-events:auto}
-.trail-guide{position:absolute;inset:0;overflow:hidden;z-index:2;pointer-events:none;user-select:none}
+.trail-guide,.trail-stations{position:absolute;inset:0;overflow:hidden;z-index:2;pointer-events:none;user-select:none}
 .trail-guide[hidden],.trail-card[hidden]{display:none}
 .trail-guide>svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
 .trail-stop{fill:var(--ui-surface);stroke:var(--ui-text);stroke-width:2}
-.trail-leader{stroke:var(--ui-text);stroke-width:1.25;fill:none;opacity:.85}
+.trail-transfer-glyph{fill:none;stroke:var(--ui-text);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.trail-stop-glyph{fill:var(--ui-text);font-size:11px;font-weight:750}
+.trail-transfer-walk{fill:none;stroke-width:3;stroke-dasharray:5 4;stroke-linejoin:round;stroke-linecap:round}
 .trail-arrow{stroke:#fff;stroke-width:1.4;stroke-linejoin:round;paint-order:stroke fill}
-.trail-card{position:absolute;top:0;left:0;box-sizing:border-box;width:max-content;max-width:min(21em,65%);padding:4px 7px;border:1px solid var(--ui-line);border-left:3px solid var(--trail-color);background:var(--ui-surface);color:var(--ui-text);box-shadow:0 1px 4px #0003;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
-.trail-card>strong{display:block;font-size:13px;margin-bottom:1px}
-.trail-card>span{display:flex;gap:4px;align-items:baseline}
-.trail-card .journey-icon{width:13px;height:13px;flex:none;align-self:flex-start;margin-top:2px}
-.trail-card b{font-weight:500}.trail-card[data-role=path] b{font-weight:700}.trail-card[data-role=path]>span+span b{color:var(--ui-muted);font-weight:500}
-.trail-card[data-role=transfer]{border-left-width:4px}
+.trail-card{position:absolute;top:0;left:0;box-sizing:border-box;width:max-content;max-width:min(14em,55%);color:var(--ui-text);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.trail-card>strong{display:block;font-size:14px;paint-order:stroke fill;-webkit-text-stroke:2px var(--ui-surface);text-shadow:0 1px 2px var(--ui-surface)}
+.trail-line-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 5px;border-radius:3px;background:var(--trail-color);color:#fff;box-shadow:0 0 0 1px var(--ui-surface)}
+.trail-card>strong+.trail-line-badge{margin-top:3px}
+.trail-line-badge .journey-icon{width:12px;height:12px;flex:none}
+.trail-station{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);
+ width:22px;height:22px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;
+ pointer-events:auto;cursor:pointer}
+.trail-station[hidden]{display:none}
+.trail-station::before{content:"";box-sizing:border-box;width:9px;height:9px;border:2px solid var(--trail-color);
+ border-radius:50%;background:var(--ui-surface);box-shadow:0 0 0 1px var(--ui-text)}
+.trail-station:hover::before,.trail-station:focus-visible::before{background:var(--ui-text)}
+.trail-station:focus-visible{outline:2px solid var(--ui-accent);outline-offset:-2px}
+.trail-card[data-role=station]{pointer-events:auto;cursor:pointer}
+.trail-card[data-role=station]>strong{font-size:12px;font-weight:500}
 .mapstage .explore-bubble{z-index:3}
 .mapstage .map-fullscreen{z-index:4}
 .legend.trail-legend,.is-exploring .mapfoot .legend:not(.trail-legend){display:none}

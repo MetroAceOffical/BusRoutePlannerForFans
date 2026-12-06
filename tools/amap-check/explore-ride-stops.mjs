@@ -3,6 +3,15 @@ import {cleanStation} from './model.mjs';
 const stationKey=s=>cleanStation(s).replace(/\s*[(（]地铁站[）)]\s*$/u,'').trim();
 const validName=s=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=100;
 
+export function recordedRideStation(ride,index){
+ const names=ride?.stopNames;
+ if(ride?.type!=='ride'||!Number.isInteger(index)||!validName(names?.[index]))return null;
+ const end=index===0?ride.from:index===names.length-1?ride.to:null;
+ const location=ride.stopLocations?.[index]??end?.location;
+ if(!Array.isArray(location)||location.length!==2||!location.every(Number.isFinite))return null;
+ return {...end,name:names[index],location,demo:ride.from?.demo,mode:ride.mode==='metro'?'metro':'bus'};
+}
+
 // A chain includes both endpoints. Reject partial or malformed lists as a
 // whole: trimming a long list or dropping a bad entry would change the count.
 export function rideStopInfo(ride){

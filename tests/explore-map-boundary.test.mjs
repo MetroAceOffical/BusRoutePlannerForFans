@@ -53,14 +53,13 @@ test('the camera can center on a frozen destination',t=>{
  assert.deepEqual(camera,[b]);assert.deepEqual(j.destination.location,b);
 });
 
-test('replay stop focus moves the live map to the selected occurrence, replaces the pin and keeps the route',t=>{
- const {adapter,layers,A,camera}=live(t),j=arrived();
- adapter.trail(j.legs,[j.origin,j.destination]);const line=layers.find(l=>l instanceof A.Polyline);
+test('replay stop focus moves the live map to the selected occurrence without adding a second label',t=>{
+ const {adapter,layers,camera}=live(t),j=arrived();
+ adapter.trail(j.legs,[j.origin,j.destination]);const routeLayers=[...layers];
  adapter.focusStop({name:'同名站',location:Object.freeze(a.slice())});
  adapter.focusStop({name:'同名站',location:Object.freeze(b.slice())});
- const pins=layers.filter(l=>l.content?.className==='journey-stop-focus');
- assert.deepEqual(pins.map(p=>[p.content.textContent,p.position]),[['同名站',b]]);
- assert.deepEqual(camera,[a,b]);adapter.clearFocus();assert.ok(layers.includes(line));assert.ok(!layers.includes(pins[0]));
+ assert.deepEqual(camera,[a,b]);
+ assert.deepEqual(layers,routeLayers);
 });
 
 test('arrival by radius and gaps in an archive never draw an invented line between endpoints',t=>{
@@ -73,6 +72,14 @@ test('arrival by radius and gaps in an archive never draw an invented line betwe
  assert.deepEqual(layers.find(l=>l instanceof A.Polyline).path,[a,b]);
  adapter.trail(j.legs,ends);
  assert.deepEqual(layers.find(l=>l instanceof A.Polyline).path,[a,bend,b]);
+});
+
+test('the live base trail leaves the transfer path for the scale-dependent overlay',t=>{
+ const {adapter,layers,A}=live(t),j=arrived();
+ const first={type:'ride',mode:'bus',path:[[116.399,39.9],a]};
+ const second={type:'ride',mode:'metro',path:[b,[116.401,39.9]]};
+ adapter.trail([first,j.legs[0],second],[j.origin,j.destination]);
+ assert.deepEqual(layers.filter(l=>l instanceof A.Polyline).map(l=>l.path),[first.path,second.path]);
 });
 
 test('fog can project a frozen path vertex',t=>{

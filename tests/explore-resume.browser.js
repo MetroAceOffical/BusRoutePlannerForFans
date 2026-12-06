@@ -8,7 +8,7 @@ async function click(selector,word=''){
  el.click();await tick();
 }
 const act=id=>click(action(id));
-const legCount=()=>all('.journey-record .journey-legs > li').length;
+const legCount=()=>all('.journey-record .journey-legs > :is(.leg-walk,.leg-ride)').length;
 const storageKey='metroace.bus-atlas.explore-history.v1.demo';
 const records=()=>JSON.parse(localStorage.getItem(storageKey)).journeys;
 async function reopen(){

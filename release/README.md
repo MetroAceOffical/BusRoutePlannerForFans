@@ -3,7 +3,7 @@
 日常调试只运行[本机预览](../README.md)。只有用户明确要求发布这一批改动时，才执行以下流程。
 
 1. 运行 `node --test tests/*.test.mjs` 并验收本机页面。核对本次新增、修改和删除的文件。在 `release/atlas_versions.py` 中设置新的 `RELEASE`，更新改动文件及其引用方的缓存版本，未改动的文件保留原版本。
-2. 在项目根目录运行 `python -B release/exploration.py build`。脚本比较地图根目录下的 CSS、MJS 和首页与同级网站项目的差异，联网校验旧版本，在 `release/work/<批次>` 生成清单、更新包和发布脚本。此步骤不会上传。核对清单及依赖。新增图片、子目录资源和正式站文件删除需要单独处理。
+2. 在项目根目录运行 `python -B release/exploration.py build`。脚本比较地图根目录的 CSS、MJS、首页及清单内的 `vendor` 依赖与同级网站项目的差异，联网校验旧版本，在 `release/work/<批次>` 生成清单、更新包和发布脚本。此步骤不会上传。核对清单及依赖，清单外的新增资源和正式站文件删除需要单独处理。
 3. 上传本批次的 `publish-<批次>.sh`，校验 SHA-256 后再执行。脚本会检查旧文件、备份、替换并校验，最后替换页面入口。保存执行结果中的备份目录。替换过程失败时脚本会恢复已替换的文件。
 4. 用 `python -B release/exploration.py verify` 核对线上文件并验收正式页面。确认无误后才执行 `python -B release/exploration.py sync` 同步网站镜像。
 
